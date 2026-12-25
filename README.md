@@ -6,8 +6,7 @@ between two runs of your code.
 You can run a Python or Julia script in your project folder and compare two
 runs in a browser. The report works offline. You do not need an AI account.
 
-The desktop and web apps use [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).
-The build is experimental. We have tested the Python example and the report.
+The desktop and web apps are experimental. We have tested the Python example and the report.
 We still need to test the full apps and the Julia example.
 
 ## Try a light curve
@@ -75,10 +74,32 @@ Keep secrets out of arguments. Check the logs, file names and results before
 you share a report. An AI provider may receive project text when you use
 an agent.
 
+## Repeat a calculation
+
+Use the full run ID from the report in place of `RUN_ID`.
+
+```sh
+python3 aura.py verify projects/light-curve RUN_ID
+python3 aura.py repeat projects/light-curve RUN_ID
+```
+
+The first command checks your current script and tracked files against
+the saved run. It also checks the saved script and, for new runs, the output.
+It does not run your code.
+
+The second command checks the files again and checks the Python or Julia
+version. If they match, AURA runs the same script with the same arguments
+and saves a new record. Your script can still change its own output files.
+To test a change in the code or data, start a new run with `run`.
+
+AURA only checks the files it recorded. It cannot tell if you changed an
+unlisted file or installed a different package outside the project.
+
 ## Build the apps
 
-You need Git, Node.js and pnpm or Corepack. The first build needs internet
-access. The prepare step gets the exact source version in `vendor/harness`
+Use Git and Node.js 24.22.3 or later in the 24.x series, or Node.js 26.13.1
+or later. You also need pnpm 11.28.5 or Corepack. The first build needs
+internet access. The prepare step gets the exact source version in `vendor/harness`
 and makes an AURA copy in `build/harness`. It leaves the original files alone.
 
 ```sh
@@ -90,7 +111,7 @@ python3 scripts/harness.py web
 For the desktop app, use `python3 scripts/harness.py desktop` after install.
 Both commands use a separate profile in `~/.aura/harness`.
 
-Open your study folder as a workspace. Select **AURA · Runs** and open
+Open your study folder as a workspace. Select **Research runs** and open
 `.aura/runs.json`. Load the file again after a new run. New projects include
 the [check-result skill](skills/check-result/SKILL.md). You can ask an agent
 to check two runs and suggest a test for another explanation.
@@ -103,9 +124,6 @@ python3 -m unittest discover -s tests -v
 
 The Julia test runs when Julia is on your PATH.
 
-## Credits
+## License and credits
 
-AURA is an independent project by [vzbrodov](https://github.com/vzbrodov).
-DeepSeek built the original agent software. We use it under the
-[MIT license](LICENSE). See [third-party software](THIRD_PARTY_NOTICES.md)
-for the source version and other licenses.
+See the [MIT license](LICENSE) and [credits](CREDITS.md).

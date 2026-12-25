@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import math
+import re
 import shutil
 import subprocess
 import sys
@@ -76,7 +77,60 @@ def runtime(project, suffix):
     raise ValueError("Choose a .py or .jl script.")
 
 
-def run(project, script, args, inputs):
+def environment_files(suffix):
+    if suffix == ".jl":
+        return ("Project.toml", "Manifest.toml")
+    return ("pyproject.toml", "uv.lock", "requirements.txt")
+
+
+def read_run(project, uid):
+    if not re.fullmatch(r"[0-9]{8}T[0-9]{12}Z-[a-f0-9]{8}", uid):
+        raise ValueError("Use the full run ID from the report.")
+    folder = project / ".aura/runs" / uid
+    manifest = folder / "run.json"
+    if manifest.resolve() != manifest or not manifest.is_file():
+        raise ValueError(f"No local record for run {uid}.")
+    record = json.loads(manifest.read_text(encoding="utf-8"))
+    if record.get("id") != uid:
+        raise ValueError("The run ID does not match its folder.")
+    return record
+
+
+def verify(project, record):
+    """Check saved evidence and current files without starting an interpreter."""
+    problems = []
+    folder = project / ".aura/runs" / record["id"]
+    script = record["script"]
+    suffix = Path(script).suffix
+    if record["status"] != "done":
+        problems.append(f"Run status is {record['status']}.")
+    if "inputs" not in record or not set(record["inputs"]).issubset(record["files"]):
+        problems.append("The run has no complete input list. Start a new run.")
+    expected = {
+        **record["files"],
+        script: record["source"],
+        (folder / ("source" + suffix)).relative_to(project).as_posix(): record[
+            "source"
+        ],
+    }
+    if "stdout_sha256" in record:
+        expected[(folder / "stdout.txt").relative_to(project).as_posix()] = record[
+            "stdout_sha256"
+        ]
+    for name, digest in expected.items():
+        try:
+            path = project_file(project, name)
+            if path.relative_to(project).as_posix() != name or checksum(path) != digest:
+                problems.append(f"Changed: {name}")
+        except (ValueError, OSError):
+            problems.append(f"Missing or unreadable: {name}")
+    for name in environment_files(suffix):
+        if (project / name).is_file() and name not in record["files"]:
+            problems.append(f"New package file: {name}")
+    return problems
+
+
+def run(project, script, args, inputs, *, previous=None):
     source = project_file(project, script)
     name = source.relative_to(project).as_posix()
     command = runtime(project, source.suffix)
@@ -87,14 +141,17 @@ def run(project, script, args, inputs):
         stderr=subprocess.STDOUT,
         timeout=30,
     ).strip()
-    locks = (
-        ("Project.toml", "Manifest.toml")
-        if source.suffix == ".jl"
-        else ("pyproject.toml", "uv.lock", "requirements.txt")
-    )
+    locks = environment_files(source.suffix)
     paths = [project_file(project, item) for item in inputs]
     paths += [project_file(project, f) for f in locks if (project / f).is_file()]
     files = {p.relative_to(project).as_posix(): checksum(p) for p in paths}
+    if previous is not None:
+        if version != previous["runtime"]:
+            raise ValueError(
+                f"Version changed from {previous['runtime']} to {version}."
+            )
+        if files != previous["files"] or checksum(source) != previous["source"]:
+            raise ValueError("Files changed before the repeat run. Check them again.")
     started = datetime.now(timezone.utc)
     uid = started.strftime("%Y%m%dT%H%M%S%fZ") + "-" + uuid.uuid4().hex[:8]
     folder = project / ".aura/runs" / uid
@@ -112,6 +169,8 @@ def run(project, script, args, inputs):
         "inputs": [p.relative_to(project).as_posix() for p in paths[: len(inputs)]],
         "status": "running",
     }
+    if previous is not None:
+        record["repeat_of"] = previous["id"]
     manifest = folder / "run.json"
 
     def save():
@@ -136,6 +195,8 @@ def run(project, script, args, inputs):
         record.update(
             status="done" if result.returncode == 0 else "failed",
             code=result.returncode,
+            stdout_sha256=checksum(folder / "stdout.txt"),
+            metrics=metrics(folder) if result.returncode == 0 else {},
         )
     except BaseException:
         record["status"] = "interrupted"
@@ -144,6 +205,20 @@ def run(project, script, args, inputs):
         record["finished"] = datetime.now(timezone.utc).isoformat()
         save()
     return folder, result.returncode
+
+
+def repeat(project, uid):
+    previous = read_run(project, uid)
+    problems = verify(project, previous)
+    if problems:
+        raise ValueError("Cannot repeat this run.\n" + "\n".join(problems))
+    return run(
+        project,
+        previous["script"],
+        previous["args"],
+        previous["inputs"],
+        previous=previous,
+    )
 
 
 def metrics(folder):
@@ -166,8 +241,8 @@ def metrics(folder):
 def export(project):
     runs = []
     for file in sorted((project / ".aura/runs").glob("*/run.json"), reverse=True):
-        record = json.loads(file.read_text())
-        if record["status"] == "done":
+        record = read_run(project, file.parent.name)
+        if record["status"] == "done" and "metrics" not in record:
             record["metrics"] = metrics(file.parent)
         runs.append(record)
     data = {"schema": "aura.runs.v1", "project": project.name, "runs": runs}
@@ -196,7 +271,7 @@ def main():
     sub.add_parser("demo", help="Compare two periods in a new folder").add_argument(
         "project", type=Path
     )
-    for action in ("run", "report"):
+    for action in ("run", "report", "verify", "repeat"):
         cmd = sub.add_parser(action)
         cmd.add_argument("project", type=Path)
         if action == "run":
@@ -208,6 +283,8 @@ def main():
             )
             cmd.add_argument("script")
             cmd.add_argument("args", nargs=argparse.REMAINDER)
+        if action in ("verify", "repeat"):
+            cmd.add_argument("run_id", help="Full ID from the run folder or report")
     opt = parser.parse_args()
     project = opt.project.resolve()
     if opt.action == "attach":
@@ -230,10 +307,25 @@ def main():
     store = project / ".aura/runs"
     if not store.is_dir() or store.resolve() != store:
         parser.error("Choose an AURA project.")
+    if opt.action == "verify":
+        record = read_run(project, opt.run_id)
+        problems = verify(project, record)
+        if problems:
+            print("\n".join(problems))
+            return 1
+        print("The script and tracked files match the saved run.")
+        if not record["inputs"]:
+            print("No input data files were listed.")
+        if "stdout_sha256" not in record:
+            print("This older run has no hash for the output.")
+        return 0
     code = 0
-    if opt.action == "run":
-        folder, code = run(project, opt.script, opt.args, opt.input)
-        print(folder)
+    if opt.action in ("run", "repeat"):
+        if opt.action == "repeat":
+            folder, code = repeat(project, opt.run_id)
+        else:
+            folder, code = run(project, opt.script, opt.args, opt.input)
+        print(folder, flush=True)
         for channel in ("stdout", "stderr"):
             with (folder / (channel + ".txt")).open("rb") as stream:
                 shutil.copyfileobj(stream, getattr(sys, channel).buffer)

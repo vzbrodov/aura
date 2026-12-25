@@ -18,8 +18,6 @@
       button:active{background:var(--edge)}
       @media(prefers-reduced-motion:no-preference){button:active:not(:focus-visible){transform:scale(.98)}}
       button:focus-visible,select:focus-visible{outline:2px solid var(--signal)}
-      #open{position:fixed;right:14px;bottom:14px;z-index:2147483600;color:var(--signal);
-        background:var(--paper);box-shadow:0 2px 9px #0003;font-weight:600}
       dialog{width:min(960px,96vw);max-height:90dvh;background:var(--sky);padding:0;
         color:var(--ink);border:1px solid var(--edge);border-radius:12px}
       dialog::backdrop{background:#050e17a6}
@@ -32,6 +30,7 @@
       section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:14px}
       select{width:100%;margin-top:5px;padding:11px;background:var(--paper);font-variant-numeric:tabular-nums}
       label{min-width:0;font-size:13px}
+      .run-id{display:block;overflow-wrap:anywhere;margin-top:6px;font:12px/1.5 ui-monospace,monospace;user-select:all}
       table{width:100%;table-layout:fixed;border-collapse:collapse;margin:22px 0}
       td,th{border-bottom:1px solid var(--edge);text-align:left;padding:10px 6px;overflow-wrap:anywhere;
         vertical-align:top;font-weight:400;font-size:13px}
@@ -49,7 +48,6 @@
       [hidden]{display:none!important}
       @media(max-width:540px){td,th{font-size:12px;padding:8px 3px}nav{margin-left:0}button{min-height:44px}}
     </style>
-    <button id="open">AURA · Runs</button>
     <dialog aria-label="Research runs"></dialog>
     <article>
       <header>
@@ -65,8 +63,8 @@
       <p id="summary">Choose the runs.json file in your project's .aura folder.</p>
       <p id="notice" role="alert" hidden></p>
       <section hidden>
-        <label>Run A<select id="a"></select></label>
-        <label>Run B<select id="b"></select></label>
+        <label>Run A<select id="a"></select><span class="run-id" id="id-a"></span></label>
+        <label>Run B<select id="b"></select><span class="run-id" id="id-b"></span></label>
       </section>
       <div id="check" role="status" hidden></div>
       <table id="results" hidden aria-label="Run details">
@@ -82,10 +80,12 @@
   const get = selector => root.querySelector(selector)
   const dialog = get("dialog")
   if (inline) {
-    get("#close").hidden = get("#open").hidden = true
+    get("#close").hidden = true
   } else {
     dialog.append(get("article"))
-    get("#open").onclick = () => dialog.showModal()
+    window.addEventListener("aura:show-runs", () => {
+      if (!dialog.open) dialog.showModal()
+    })
     get("#close").onclick = () => dialog.close()
   }
 
@@ -101,6 +101,8 @@
 
   function compare() {
     const first = runs[a.selectedIndex], second = runs[b.selectedIndex]
+    get("#id-a").textContent = first.id
+    get("#id-b").textContent = second.id
     const left = fields(first), right = fields(second)
     const body = get("tbody")
     body.replaceChildren()
@@ -137,7 +139,15 @@
       warning = "The software versions differ. Check how this affects the result."
     }
     check.toggleAttribute("data-caution", Boolean(warning))
-    check.textContent = warning || "The script and tracked files match. The software version is the same."
+    const pair = first.repeat_of === second.id || second.repeat_of === first.id
+    const output = pair && first.stdout_sha256 && second.stdout_sha256
+    if (!warning && output && first.stdout_sha256 !== second.stdout_sha256) {
+      check.setAttribute("data-caution", "")
+      warning = "The repeat run printed different output. Check the numbers and both stdout.txt files."
+    }
+    check.textContent = warning || (output ?
+      "The repeat run printed the same output. The script and tracked files match." :
+      "The script and tracked files match. The software version is the same.")
     get("footer").textContent = "Fields that differ: " + changes + ". A dash means no value was saved."
   }
 
@@ -160,7 +170,8 @@
     for (const select of [a, b]) {
       select.replaceChildren()
       for (const run of runs) {
-        const label = [run.script, ...run.args].join(" ") + " · " + run.id
+        const when = run.started ? new Date(run.started).toLocaleString() : run.id
+        const label = [run.script, ...run.args].join(" ") + " · " + when + (run.repeat_of ? " · Repeat" : "")
         select.add(new Option(label, run.id))
       }
       select.disabled = runs.length < 2
@@ -170,7 +181,8 @@
       get("footer").textContent = "AURA reads the file on this device."
       return
     }
-    a.selectedIndex = runs.length > 1 ? 1 : 0
+    const parent = runs.findIndex(run => run.id === runs[0].repeat_of)
+    a.selectedIndex = parent > 0 ? parent : Math.min(1, runs.length - 1)
     b.selectedIndex = 0
     compare()
   }

@@ -1,10 +1,11 @@
-"""Build the AURA shell from the pinned DeepSeek Harness source."""
+"""Build the AURA shell from a fixed source version."""
 
 import argparse
 import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -15,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "vendor/harness"
 BUILD = ROOT / "build/harness"
 PIN = "e018ed8b99eca2bef24dcd5299146e4e9ab002c4"
+ICONS = ROOT / "ui/icons"
 
 
 def check_source():
@@ -37,9 +39,120 @@ def check_source():
         ["git", "rev-parse", "HEAD"], cwd=SOURCE, text=True
     )
     if revision.strip() != PIN:
-        raise ValueError(
-            f"Expected DeepSeek Harness commit {PIN}. Check vendor/harness."
-        )
+        raise ValueError(f"Expected source commit {PIN}. Check vendor/harness.")
+
+
+def install_icons(tree):
+    public = tree / "apps/web/public"
+    desktop = tree / "apps/desktop"
+    for name in ("favicon.svg", "favicon-dark.svg"):
+        shutil.copyfile(ICONS / "aura.svg", public / name)
+    for name, size in (
+        ("apple-touch-icon", 180),
+        ("icon-192", 192),
+        ("icon-512", 512),
+        ("icon-maskable-512", 512),
+    ):
+        shutil.copyfile(ICONS / f"aura-{size}.png", public / f"{name}.png")
+    for name in ("icon", "icon-windows", "icon-macos"):
+        shutil.copyfile(ICONS / "aura.svg", desktop / f"resources/{name}.svg")
+        shutil.copyfile(ICONS / "aura-1024.png", desktop / f"resources/{name}.png")
+    shutil.copyfile(ICONS / "aura.svg", desktop / "renderer/assets/welcome-brand.svg")
+    # One 32-bit PNG in a Windows icon directory.
+    data = (ICONS / "aura-32.png").read_bytes()
+    header = struct.pack("<3H4B2H2I", 0, 1, 1, 32, 32, 0, 0, 1, 32, len(data), 22)
+    (desktop / "resources/tray-windows.ico").write_bytes(header + data)
+
+
+def brand_apps(tree):
+    manifest = tree / "apps/web/public/manifest.webmanifest"
+    pwa = json.loads(manifest.read_text(encoding="utf-8"))
+    original = pwa["name"]
+    if not original or original == "AURA":
+        raise ValueError("Expected a fresh copy of the web app.")
+    pwa.update(
+        name="AURA",
+        short_name="AURA",
+        theme_color="#101c25",
+        background_color="#101c25",
+    )
+    manifest.write_text(json.dumps(pwa, indent=2) + "\n", encoding="utf-8")
+    install_icons(tree)
+
+    # Only edit the copy used for the app. Keep package IDs, provider names,
+    # file paths, licenses and the original source tree intact.
+    roots = [
+        tree / "apps/desktop/scripts",
+        tree / "apps/desktop/src",
+        tree / "apps/cli/src",
+        tree / "apps/web/src",
+    ]
+    roots.extend((tree / "packages").glob("*/*/src"))
+    roots.extend((tree / "packages/bundle").glob("*/presets"))
+    for root in roots:
+        for path in root.rglob("*"):
+            if (
+                path.is_symlink()
+                or path.suffix not in {".ts", ".tsx", ".mjs", ".yml", ".ps1"}
+                or ".test." in path.name
+                or ".spec." in path.name
+            ):
+                continue
+            text = path.read_text(encoding="utf-8")
+            updated = text.replace(original, "AURA").replace("Harness Dev", "AURA Dev")
+            if path.parent == tree / "packages/client/locale/src/locales":
+                updated = re.sub(
+                    r"('brand\.localBuild': )'[^']*'", r"\1'AURA'", updated
+                )
+            if path == tree / "apps/desktop/src/locale.ts":
+                updated = updated.replace("DSH", "AURA").replace("Harness", "AURA")
+                updated = updated.replace(
+                    "Build potential. Explore intelligence.",
+                    "Open a project and check your results.",
+                )
+                updated = updated.replace(
+                    "Развивайте потенциал. Исследуйте интеллект.",
+                    "Откройте проект и проверьте результаты.",
+                )
+            if updated != text:
+                path.write_text(updated, encoding="utf-8")
+
+
+def add_research_panel(tree):
+    client = tree / "packages/client"
+    sidebar = client / "ui-sidebar/src/client/SidebarRoot.tsx"
+    hero = client / "ui-conversation/src/client/skeleton/EmptyHero.tsx"
+    locales = client / "ui-conversation/src/client/locales.ts"
+    mark = client / "ui-primitives/src/client/FishLogo.tsx"
+    sidebar_text = sidebar.read_text(encoding="utf-8")
+    anchor = "      <div className={css.scrollRegion}>"
+    if sidebar_text.count(anchor) != 1:
+        raise ValueError("Cannot find the sidebar on this source version.")
+    button = (ROOT / "ui/sidebar.tsx").read_text(encoding="utf-8")
+    sidebar.write_text(
+        sidebar_text.replace(anchor, button + "\n" + anchor), encoding="utf-8"
+    )
+    shutil.copyfile(ROOT / "ui/mark.tsx", mark)
+
+    # Remove the old logo's hover effect along with its SVG paths.
+    text = hero.read_text(encoding="utf-8")
+    start = text.index("/* Hover swim morph targets:")
+    end = text.index("/**\n * Render the hero chrome", start)
+    text = text[:start] + text[end:]
+    start = text.index("          {/* figma 34:10412:")
+    end = text.index("          <span className={css.titleGroup}", start)
+    text = (
+        text[:start] + (ROOT / "ui/hero.tsx").read_text(encoding="utf-8") + text[end:]
+    )
+    text = text.replace("useId, useState", "useId").replace(
+        "FISH_LOGO_PATH, FISH_LOGO_VIEWBOX", "FishLogo"
+    )
+    text = text.replace("  const [hovering, setHovering] = useState(false)\n", "")
+    hero.write_text(text, encoding="utf-8")
+    text = locales.read_text(encoding="utf-8")
+    text = re.sub(r"('hero\.headline': )[^\n]+", r"\1'AURA',", text)
+    locales.write_text(text, encoding="utf-8")
+    shutil.copyfile(ROOT / "ui/research.js", tree / "apps/web/aura-research.js")
 
 
 def apply_aura(tree):
@@ -48,7 +161,7 @@ def apply_aura(tree):
             raise ValueError(f"Missing upstream file: {notice}")
     desktop = tree / "apps/desktop/package.json"
     package = json.loads(desktop.read_text(encoding="utf-8"))
-    if package.get("name") != "@deepseek-ai/dsh-desktop":
+    if not package.get("name", "").endswith("/dsh-desktop"):
         raise ValueError("Unknown desktop package.")
     package.update(
         productName="AURA",
@@ -63,6 +176,10 @@ def apply_aura(tree):
     html = index.read_text(encoding="utf-8")
     if "</head>" not in html or "</body>" not in html:
         raise ValueError("Unknown web entry page.")
+    html = html.replace(
+        'name="apple-mobile-web-app-title" content="DSH"',
+        'name="apple-mobile-web-app-title" content="AURA"',
+    )
     html = re.sub(
         r"<title\b[^>]*>.*?</title>", "", html, flags=re.IGNORECASE | re.DOTALL
     )
@@ -73,9 +190,10 @@ def apply_aura(tree):
         1,
     )
     index.write_text(html, encoding="utf-8")
-    shutil.copyfile(ROOT / "ui/research.js", web / "aura-research.js")
     shutil.copyfile(ROOT / "LICENSE", tree / "AURA-LICENSE")
-    shutil.copyfile(ROOT / "THIRD_PARTY_NOTICES.md", tree / "AURA-NOTICES.md")
+    shutil.copyfile(ROOT / "CREDITS.md", tree / "AURA-CREDITS.md")
+    brand_apps(tree)
+    add_research_panel(tree)
 
 
 def prepare():
@@ -115,6 +233,7 @@ def main():
         DSH_HOME=str(home),
         DSH_DESKTOP_USER_DATA_DIR=str(home / "browser"),
         DSH_DESKTOP_OPEN_DEVTOOLS="0",
+        DSH_CLIENT_TITLE="AURA",
     )
 
     def execute(*args):
@@ -123,7 +242,7 @@ def main():
     if action == "install":
         execute("install", "--frozen-lockfile")
     elif action == "desktop":
-        execute("--filter", "@deepseek-ai/dsh-desktop", "exec", "install-electron")
+        execute("--dir", "apps/desktop", "exec", "install-electron")
         execute("run", "dev:desktop")
     else:
         execute("run", "build")

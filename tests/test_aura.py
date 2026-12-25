@@ -66,6 +66,62 @@ class ScienceProject(unittest.TestCase):
             "</script><script>throw", aura.export(self.project).read_text()
         )
 
+    def test_repeat_records_parent_and_preserves_old_results(self):
+        folder, _ = self.sample("4")
+        original = (folder / "run.json").read_bytes()
+        first = aura.read_run(self.project, folder.name)
+        with patch("aura.subprocess.run", side_effect=AssertionError):
+            self.assertEqual(aura.verify(self.project, first), [])
+        result, code = aura.repeat(self.project, folder.name)
+        self.assertEqual(code, 0)
+        self.assertNotEqual(result, folder)
+        second = aura.read_run(self.project, result.name)
+        self.assertEqual(second["repeat_of"], first["id"])
+        for field in ("args", "inputs", "files", "runtime", "metrics", "stdout_sha256"):
+            self.assertEqual(first[field], second[field])
+        self.assertEqual((folder / "run.json").read_bytes(), original)
+
+    def test_repeat_blocks_changed_data_source_and_packages(self):
+        folder, _ = self.sample("6")
+        (self.project / "data/flux.csv").unlink()
+        (self.project / "src/period.py").write_text("raise AssertionError()")
+        (self.project / "uv.lock").write_text("new")
+        record = aura.read_run(self.project, folder.name)
+        self.assertCountEqual(
+            aura.verify(self.project, record),
+            [
+                "Changed: src/period.py",
+                "Missing or unreadable: data/flux.csv",
+                "New package file: uv.lock",
+            ],
+        )
+        with self.assertRaisesRegex(ValueError, "Cannot repeat"):
+            aura.repeat(self.project, folder.name)
+        self.assertEqual(list(folder.parent.iterdir()), [folder])
+
+    def test_edited_output_does_not_rewrite_saved_metrics(self):
+        folder, _ = self.sample("4")
+        (folder / "stdout.txt").write_text('{"rmse": 999}')
+        with self.assertRaisesRegex(ValueError, "stdout.txt"):
+            aura.repeat(self.project, folder.name)
+        report = aura.export(self.project)
+        data = json.loads(report.with_name("runs.json").read_text())
+        self.assertEqual(data["runs"][0]["metrics"]["rmse"], 0)
+
+    def test_repeat_rejects_wrong_runtime_failed_runs_and_bad_ids(self):
+        folder, _ = self.sample("4")
+        with (
+            patch("aura.subprocess.check_output", return_value="Python 9.9"),
+            self.assertRaisesRegex(ValueError, "Version changed"),
+        ):
+            aura.repeat(self.project, folder.name)
+        failed, _ = self.sample("-1")
+        with self.assertRaisesRegex(ValueError, "failed"):
+            aura.repeat(self.project, failed.name)
+        for uid in ("../other", "/tmp", folder.name + "/.."):
+            with self.assertRaises(ValueError):
+                aura.repeat(self.project, uid)
+
     def test_script_path_and_inputs(self):
         outside = self.project.parent / "other.py"
         outside.write_text("raise AssertionError()")
@@ -111,21 +167,76 @@ class ScienceProject(unittest.TestCase):
         web, desktop = tree / "apps/web", tree / "apps/desktop"
         web.mkdir(parents=True)
         desktop.mkdir()
+        (web / "public").mkdir()
+        (web / "public/manifest.webmanifest").write_text('{"name":"Original App"}')
+        (desktop / "resources").mkdir()
+        (desktop / "renderer/assets").mkdir(parents=True)
+        (desktop / "src").mkdir()
+        menu = desktop / "src/locale.ts"
+        menu.write_text("aboutMenu: 'About Original App'")
+        locales = tree / "packages/client/locale/src/locales"
+        locales.mkdir(parents=True)
+        (locales / "en.ts").write_text("'brand.localBuild': 'Local Build',")
         (web / "index.html").write_text("<head><title>Old</title></head><body></body>")
         package = desktop / "package.json"
-        package.write_text('{"name":"@deepseek-ai/dsh-desktop","author":"DeepSeek"}')
+        package.write_text(
+            '{"name":"@original/dsh-desktop","author":"Original author"}'
+        )
         for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
             (tree / name).write_text("upstream")
-        harness.apply_aura(tree)
+        with patch.object(harness, "add_research_panel"):
+            harness.apply_aura(tree)
         for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
             self.assertEqual((tree / name).read_text(), "upstream")
         page = (web / "index.html").read_text()
         self.assertIn("aura-research.js", page)
         self.assertIn("<title>AURA", page)
         meta = json.loads(package.read_text())
-        self.assertEqual(meta["author"], "DeepSeek")
+        self.assertEqual(meta["author"], "Original author")
         self.assertEqual(meta["productName"], "AURA")
-        self.assertTrue((web / "aura-research.js").is_file())
+        self.assertEqual(menu.read_text(), "aboutMenu: 'About AURA'")
+        self.assertIn("'AURA'", (locales / "en.ts").read_text())
+        self.assertEqual(
+            json.loads((web / "public/manifest.webmanifest").read_text())["name"],
+            "AURA",
+        )
+        self.assertEqual(
+            (tree / "AURA-CREDITS.md").read_bytes(),
+            (harness.ROOT / "CREDITS.md").read_bytes(),
+        )
+
+    @unittest.skipUnless((harness.SOURCE / "apps").is_dir(), "Get the app source first")
+    def test_pinned_app(self):
+        tree = self.project
+        client = "packages/client/"
+        sidebar = client + "ui-sidebar/src/client/SidebarRoot.tsx"
+        hero = client + "ui-conversation/src/client/skeleton/EmptyHero.tsx"
+        locales = client + "ui-conversation/src/client/locales.ts"
+        for name in (
+            "LICENSE",
+            "THIRD_PARTY_NOTICES.md",
+            "apps/web/index.html",
+            "apps/web/public/manifest.webmanifest",
+            "apps/desktop/package.json",
+            "apps/desktop/src/locale.ts",
+            "apps/desktop/renderer/assets/welcome-brand.svg",
+            "apps/desktop/resources/icon.svg",
+            client + "ui-primitives/src/client/FishLogo.tsx",
+            sidebar,
+            hero,
+            locales,
+        ):
+            (tree / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(harness.SOURCE / name, tree / name)
+        harness.apply_aura(tree)
+        self.assertEqual((tree / sidebar).read_text().count("aura:show-runs"), 1)
+        self.assertIn(
+            "aura:show-runs", (tree / "apps/web/aura-research.js").read_text()
+        )
+        self.assertNotIn("HERO_SWIM", (tree / hero).read_text())
+        self.assertIn("<FishLogo", (tree / hero).read_text())
+        self.assertIn("'hero.headline': 'AURA'", (tree / locales).read_text())
+        self.assertIn("About AURA", (tree / "apps/desktop/src/locale.ts").read_text())
 
 
 if __name__ == "__main__":
