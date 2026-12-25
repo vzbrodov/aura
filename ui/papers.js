@@ -1,27 +1,31 @@
 (() => {
   const host = document.createElement("div")
   document.body.append(host)
+  try { host.dataset.theme = localStorage.getItem("aura.study.theme") || "dark" } catch { /* Private window. */ }
+  window.addEventListener("aura:theme", event => {
+    host.dataset.theme = event.detail === "light" ? "light" : "dark"
+  })
   const root = host.attachShadow({mode: "open"})
   root.innerHTML = `
     <style>
-      :host{all:initial;color-scheme:dark;--base:#101c25;--line:#30424e;--ink:#edf4f6;
-        --dim:#aabcc6;--accent:#83decb;--panel:#1b2d39;font:15px/1.5 system-ui,sans-serif}
-      @media(prefers-color-scheme:light){:host{color-scheme:light;--base:#f8fafc;
-        --line:#ccd7df;--ink:#152530;--dim:#536577;--accent:#076858;--panel:#e6edf2}}
+      :host{all:initial;color-scheme:dark;--base:#1e2028;--line:#383c49;--ink:#e1e4ed;
+        --dim:#a2a8bb;--accent:#b6a6ff;--panel:#181a20;font:13px/1.5 system-ui,sans-serif}
+      :host([data-theme=light]){color-scheme:light;--base:#fff;--line:#d9dce5;
+        --ink:#252834;--dim:#525b71;--accent:#6041bf;--panel:#f4f5f8}
       *{box-sizing:border-box}[hidden]{display:none!important}
       dialog{width:min(850px,96vw);max-height:90dvh;background:var(--base);color:var(--ink);
-        border:1px solid var(--line);border-radius:14px;padding:0;overflow-wrap:anywhere}
+        border:1px solid var(--line);border-radius:10px;padding:0;overflow-wrap:anywhere}
       header,main{padding:clamp(14px,3.5vw,30px)}
       header,nav,footer,.tabs,.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
       header{position:sticky;top:0;background:var(--base);border-bottom:1px solid var(--line);padding-block:16px}
       nav{margin-left:auto}strong{letter-spacing:.18em;color:var(--accent)}
       dialog::backdrop{background:#050e17a6}
       button,input,select,textarea{font:inherit;color:var(--ink);border:1px solid var(--line);
-        border-radius:7px;background:var(--base);padding:8px 12px;max-width:100%;min-width:0}
+        border-radius:7px;background:var(--base);padding:6px 10px;max-width:100%;min-width:0}
       button,select{cursor:pointer}button:disabled{opacity:.5;cursor:default}
       :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-      input,textarea{width:100%;font-size:16px}textarea{resize:vertical;display:block}
-      h1{font-size:24px;line-height:1.25;letter-spacing:-.02em;margin:0 0 16px}
+      input,textarea{width:100%;font-size:14px}textarea{resize:vertical;display:block}
+      h1{font-size:21px;line-height:1.25;letter-spacing:-.02em;margin:0 0 16px}
       .tabs{display:inline-flex;background:var(--panel);border-radius:10px;gap:3px;padding:3px;margin-bottom:18px}
       .tabs button{font-size:14px;color:var(--dim);background:transparent;border-color:transparent;padding:7px 12px}
       .tabs [aria-pressed=true]{background:var(--base);color:var(--ink);border-color:var(--line)}

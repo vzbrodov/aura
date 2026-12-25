@@ -14,9 +14,9 @@ function mountNotebook(panel, model, api) {
         <option value="">Choose language</option>
         <option value="python">Python</option><option value="julia">Julia</option>
       </select>
-      <button id="all">Run all</button><button id="restart">Restart</button>
+      <button id="all">${glyph("run")}Run all</button><button id="restart">${glyph("reload")}Restart</button>
       <button id="interrupt" hidden>Stop and reset</button>
-      <button id="store">Save notebook</button>
+      <button id="store">${glyph("save")}Save notebook</button>
     </nav>
     <small id="kernel"></small>
     <div id="cells"></div>
@@ -69,7 +69,7 @@ function mountNotebook(panel, model, api) {
   }
   function paint(row) {
     const {cell, output, label, index} = row
-    label.textContent = (index+1) + " · " + cell.type + (cell.count ? " [" + cell.count + "]" : "")
+    label.textContent = cell.type === "code" ? "In [" + (cell.count ?? " ") + "]" : "Markdown"
     output.replaceChildren()
     if (cell.output) add(output, "pre", cell.output).className = "output"
     for (const image of cell.images || []) {
@@ -141,6 +141,8 @@ function mountNotebook(panel, model, api) {
     const bar = add(box, "nav")
     const label = add(bar, "small")
     const run = cell.type === "code" ? add(bar, "button", "Run cell") : null
+    if (run) run.insertAdjacentHTML("afterbegin", glyph("run"))
+    box.dataset.cell = cell.type
     const editor = add(box, "textarea")
     editor.setAttribute("aria-label", cell.type + " cell " + (index+1))
     editor.value = cell.source
@@ -163,6 +165,31 @@ function mountNotebook(panel, model, api) {
       observer.observe(editor)
     }
     resize()
+    if (cell.type === "markdown") {
+      // Plain text only. A notebook may contain HTML from an untrusted author.
+      const note = add(box, "button")
+      note.className = "note-text"
+      note.title = "Edit Markdown"
+      const preview = () => {
+        note.replaceChildren()
+        const paragraphs = editor.value.trim().split(/\n\s*\n/)
+        for (const [i, text] of paragraphs.entries()) {
+          const heading = /^#{1,6} +/.test(text) || (!i && !index && paragraphs.length > 1 && text.length < 90)
+          add(note, heading ? "strong" : "span", text.replace(/^#{1,6} +/, "") || "Add a note…")
+        }
+        note.hidden = false
+        editor.hidden = true
+      }
+      note.onclick = () => {
+        note.hidden = true
+        editor.hidden = false
+        resize()
+        editor.focus()
+      }
+      editor.onblur = preview
+      if (editor.value) preview()
+      else note.hidden = true
+    }
     const output = add(box, "div")
     const surface = run ? codeSurface(editor, () => language.value) : null
     const row = {box, cell, label, index, output, run, editor, surface, observer}
@@ -185,7 +212,7 @@ function mountNotebook(panel, model, api) {
         event.preventDefault()
         execute([row])
       }
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+      if (studyShortcut(event, "s")) {
         event.preventDefault()
         save()
       }

@@ -320,7 +320,16 @@ def add_research_panel(tree):
     )
     study = "\n".join(
         (ROOT / f"ui/{name}.js").read_text(encoding="utf-8")
-        for name in ("code", "panels", "study-preview", "notebook", "project", "study")
+        for name in (
+            "code",
+            "panels",
+            "workbench",
+            "plot",
+            "study-preview",
+            "notebook",
+            "project",
+            "study",
+        )
     )
     style = (ROOT / "ui/study.css").read_text(encoding="utf-8")
     study = study.replace("__AURA_STUDY_CSS__", style)

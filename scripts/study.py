@@ -72,6 +72,37 @@ def listing(folder):
     return {"entries": entries}
 
 
+def file_names():
+    """A bounded name search. Do not read file contents or follow links."""
+    pending, paths, visited, size = [()], [], 0, 0
+    limited = False
+    while pending:
+        parts = pending.pop()
+        try:
+            with directory(parts) as fd, os.scandir(fd) as entries:
+                for item in entries:
+                    visited += 1
+                    if visited > 25000 or size > 400000:
+                        return {"paths": sorted(paths), "limited": True}
+                    if not valid(item.name):
+                        continue
+                    child = (*parts, item.name)
+                    if item.is_dir(follow_symlinks=False):
+                        if len(child) < 24:
+                            pending.append(child)
+                        else:
+                            limited = True
+                    elif item.name.lower().endswith(
+                        EDIT + TABLE + preview.FITS + preview.NOTEBOOK
+                    ) and item.is_file(follow_symlinks=False):
+                        name = "/".join(child)
+                        paths.append(name)
+                        size += len(name.encode("utf-8"))
+        except OSError:
+            limited = True
+    return {"paths": sorted(paths), "limited": limited}
+
+
 def read(folder, name, limit=LIMIT):
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
     with os.fdopen(os.open(name, flags, dir_fd=folder), "rb") as stream:
@@ -187,9 +218,14 @@ def handle(message):
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             stream.write(text)
         return {"path": path}
+    if action == "files" and not parts:
+        return file_names()
     if action == "list":
         with directory(parts) as folder:
-            return listing(folder)
+            result = listing(folder)
+        if not parts:
+            result["project"] = Path.cwd().name
+        return result
     if (
         not parts
         or not path.lower().endswith(EDIT + TABLE + preview.FITS + preview.NOTEBOOK)

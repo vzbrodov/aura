@@ -18,7 +18,20 @@ function codeSurface(editor, language, numbers = false) {
   const tokens = /#[^\n]*|"""[\s\S]*?(?:"""|$)|'''[\s\S]*?(?:'''|$)|"(?:\\[^\n]|[^"\\\n])*"?|'(?:\\[^\n]|[^'\\\n])*'?|(?:0[xX][\da-fA-F_]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d+)(?:[eEfF][+-]?\d+)?)|@?[\p{L}_][\p{L}\p{M}\d_]*!?/gu
   const juliaTokens = new RegExp(/#=[\s\S]*?(?:=#|$)|/.source + tokens.source, "gu")
   let text, mode, lines
+  let line = 1
+  const positionRow = () => {
+    if (numbers) box.style.setProperty("--row", `calc(${line-1}lh + ${12-editor.scrollTop}px)`)
+  }
+  const locate = row => {
+    line = row
+    if (!numbers) return
+    const selected = editor.selectionEnd > editor.selectionStart
+    box.toggleAttribute("data-selected", selected)
+    if (selected) box.style.setProperty("--extent", editor.value.slice(editor.selectionStart, editor.selectionEnd-1).split("\n").length + "lh")
+    positionRow()
+  }
   const align = () => {
+    positionRow()
     const {clientWidth, clientHeight, scrollLeft, scrollTop} = editor
     if (clientHeight) gutter.style.height = ink.style.height = clientHeight + "px"
     if (clientWidth) ink.style.width = clientWidth + "px"
@@ -66,5 +79,5 @@ function codeSurface(editor, language, numbers = false) {
   const observer = typeof ResizeObserver === "function" ? new ResizeObserver(align) : null
   observer?.observe(editor)
   refresh()
-  return {box, refresh, align, dispose: () => observer?.disconnect()}
+  return {box, refresh, align, locate, dispose: () => observer?.disconnect()}
 }

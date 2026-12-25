@@ -468,18 +468,20 @@ test("Study plots a light curve and edits a script through the owner service", a
   await expand("data")
   await get('[data-path="data/flux.csv"]').onclick()
   assert.match(get("#stats").textContent, /0 rows skipped/)
-  assert.match(get("svg").getAttribute("aria-label"), /flux by .*hour/)
-  const original = get("svg path").getAttribute("d")
+  assert.match(get("#chart").getAttribute("aria-label"), /flux by .*hour/)
+  assert.equal(get("#plot > svg[role=img]"), get("#chart"))
+  assert.equal(get("#chart-head .ico").getAttribute("viewBox"), "0 0 24 24")
+  const original = get("#chart path").getAttribute("d")
   const period = get("#period")
   period.value = "4"
   period.oninput()
   assert.match(get("#stats").textContent, /Phase zero at X = 0/)
-  const folded = get("svg path").getAttribute("d")
+  const folded = get("#chart path").getAttribute("d")
   assert.notEqual(folded, original)
   assert.equal(new Set(folded.match(/M[0-9.]+/g)).size, 4)
   period.value = "0"
   period.oninput()
-  assert.equal(get("svg path"), null)
+  assert.equal(get("#chart path"), null)
   assert.match(get("#stats").textContent, /positive period/)
   get("#use").click()
   await expand("src")
@@ -761,12 +763,12 @@ test("Study keeps small time offsets, skips gaps and preserves zero flux", async
   await get('[data-path="obs.csv"]').onclick()
   assert.match(get("#stats").textContent, /3 points · 2 rows skipped/)
   assert.equal(get("#x").options.length, 2)
-  assert.match(get("svg").textContent, /offset from 2450000/)
-  assert.deepEqual([...get("svg").querySelectorAll("text")].filter(node =>
+  assert.match(get("#chart").textContent, /offset from 2450000/)
+  assert.deepEqual([...get("#chart").querySelectorAll("text")].filter(node =>
     node.getAttribute("y") === "358").map(node => node.textContent), ["0", "0.25", "0.5", "0.75", "1"])
   get("#x").value = "1"
   get("#x").onchange()
-  assert.equal(get("svg path"), null)
+  assert.equal(get("#chart path"), null)
 })
 
 test("Study shows FITS samples from the lower left and reads a notebook without a kernel", async t => {
@@ -1100,4 +1102,118 @@ test("native skill discovery finds a nested study before the parent Git root", a
   assert.equal((await discover()).entries.length, 0)
   fs.renameSync(join(cwd, ".aura"), join(cwd, "backup"))
   assert.equal((await discover()).path, join(repo, ".dsh/skills"))
+})
+
+test("Go to file searches nested paths, supports the keyboard and drops old sessions", async t => {
+  const late = Promise.withResolvers()
+  let slow = false
+  const {get, dialog, window, open, select} = workspace(t, undefined, "study", async (id, payload) => {
+    const {action,path} = JSON.parse(payload)
+    if (action === "files" && slow) return late.promise
+    return {ok:true, value:JSON.stringify(action === "files" ?
+      {paths:["data/sample.csv","src/fit.py","tests/fit.py","<img>.md"]} :
+      action === "list" ? {entries:[], project:id} : {text:path,revision:"r"})}
+  })
+  const picker = get("#picker")
+  picker.showModal = () => { picker.open = true }
+  picker.close = () => { picker.open = false }
+  const key = (el, key, options) => el.dispatchEvent(new window.KeyboardEvent("keydown", {
+    key, bubbles:true, cancelable:true, ...options
+  }))
+  open()
+  await settled()
+  assert.equal(get("#project span").textContent, "alpha")
+  assert.equal(key(dialog,"p",{ctrlKey:true}), false)
+  await settled()
+  assert.equal(picker.open, true)
+  assert.equal(get("#results img"), null)
+  const query = get("#picker input")
+  query.value = "FIT"
+  query.oninput()
+  assert.equal(get("#results").childElementCount, 2)
+  key(query,"ArrowDown")
+  assert.equal(get("#results [aria-selected=true]").textContent, "tests/fit.py")
+  key(query,"Enter")
+  await settled()
+  assert.equal(get("#path").textContent, "tests/fit.py")
+  assert.equal(picker.open, false)
+  assert.equal(key(dialog,"з",{ctrlKey:true,altKey:true,code:"KeyP"}), true)
+  assert.equal(key(dialog,"з",{ctrlKey:true,code:"KeyP"}), false)
+  assert.equal(picker.open, true)
+  get("#cancel-picker").click()
+  slow = true
+  const previous = get("#quick").onclick()
+  select("beta")
+  late.resolve({ok:true,value:JSON.stringify({paths:["old.py"]})})
+  await previous
+  assert.equal(picker.open, false)
+  assert.equal(get("#results").textContent, "")
+  assert.equal(get("#project span").textContent, "beta")
+})
+
+test("Study navigates source, previews a selection and keeps Run behind confirmation", async t => {
+  const source = "flux = [3, 4]\n\ndef fit():\n    return flux[0] + flux[0]\n"
+  const {get, open, dialog, window} = workspace(t, undefined, "study", async (_, payload) => ({
+    ok:true, value:JSON.stringify(JSON.parse(payload).action === "list" ?
+      {entries:[{name:"demo.py"}]} : {text:source,revision:"r"})
+  }))
+  open()
+  await settled()
+  await get('[data-path="demo.py"]').onclick()
+  const editor = get("#editor textarea")
+  assert.equal(get("#outline .def").textContent, "fit")
+  get("#outline .def").click()
+  assert.equal(editor.selectionStart, source.indexOf("def"))
+  const key = (key, ctrlKey = false) => dialog.dispatchEvent(new window.KeyboardEvent("keydown",{key,ctrlKey,cancelable:true}))
+  key("f", true)
+  const query = get("#find-bar input")
+  query.value = "flux[0]"
+  query.oninput()
+  assert.equal(get("#find-bar small").textContent,"1 / 2")
+  assert.equal(get("#snippet").textContent,"flux[0]")
+  get("#next-match").click()
+  assert.equal(editor.selectionStart, source.lastIndexOf("flux[0]"))
+  get("#prev-match").click()
+  assert.equal(editor.selectionStart, source.indexOf("flux[0]"))
+  key("Escape")
+  assert.equal(dialog.open, true)
+  assert.equal(get("#find-bar").hidden, true)
+  get('[data-role="aura-code"]').click()
+  assert.match(get("#request").textContent, /aura-code.*line 4/)
+  get("#collapse").click()
+  assert.equal(get("#run-body").hidden, true)
+  key("F5")
+  assert.equal(get("#run-body").hidden, false)
+  assert.equal(get("#review-run").hidden, false)
+  get("#cancel").click()
+  assert.equal(get("#review-run").hidden, true)
+  get("#theme").click()
+  assert.equal(dialog.getRootNode().host.dataset.theme, "light")
+  get("#chat").click()
+  assert.equal(dialog.open, false)
+  open()
+  assert.equal(get("#editor textarea"), editor)
+})
+
+test("The chart inspector keeps original measurements while folding time", async t => {
+  const data = {headers:["time","flux"],rows:[["1","11"],["2",""],["3","9"],["5","11"]]}
+  const {get, open, window} = workspace(t, undefined, "study", async (_, payload) => ({
+    ok:true, value:JSON.stringify(JSON.parse(payload).action === "list" ?
+      {entries:[{name:"night.csv"}]} : data)
+  }))
+  open()
+  await settled()
+  await get('[data-path="night.csv"]').onclick()
+  get("#period").value = "4"
+  get("#period").oninput()
+  const chart = get("#plot > svg")
+  for (let i=0; i<2; i++) chart.dispatchEvent(new window.KeyboardEvent("keydown",{key:"ArrowRight"}))
+  assert.equal(get("#probe").textContent, "Row 3 · φ 0.5 · X 3 · Y 9")
+  assert.equal(get("#chart circle").getAttribute("visibility"), "visible")
+  chart.onpointerleave()
+  assert.equal(get("#probe").textContent, "")
+  get("#period").value = "-1"
+  get("#period").oninput()
+  assert.equal(chart.childElementCount, 0)
+  assert.ok(get("#chart-head .ico path"))
 })

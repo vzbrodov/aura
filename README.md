@@ -61,24 +61,39 @@ Open the light curve folder in a session in the Linux app or the local
 web app. Select **Study** in the sidebar. The project owner can use this
 panel on a Linux host with Python 3.
 
-Open several files and switch between their tabs. Each tab keeps your
-place in the code, the plot settings or the last run output. Python and
-Julia code has syntax highlighting. Use **Files** and **Agents** to hide
-or show the side panels. Drag a divider or focus it and use the arrow
-keys. Double-click it to reset its width. On a small screen, you see one
-panel at a time.
+Use **Explorer** on the left to open files. In a Python or Julia script,
+click a name in **Outline** to jump to its line. Each tab keeps your place
+in the code, the plot settings or the last run output. Choose **Chat** to
+return to the conversation and keep your tabs open.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+P | Find a file by name or path. |
+| Ctrl+B | Show or hide Explorer. |
+| Ctrl+F | Find text in the editor. Press Enter for the next match or Shift+Enter for the previous one. |
+| Ctrl+S | Save your edits. |
+| F5 | Review the command for a saved script. |
+
+Use the two panel buttons next to **Chat** to make room for the editor.
+Drag a divider or focus it and use the arrow keys. Double-click it to
+reset its width. The sun or moon button switches between light and dark
+themes. On a small screen, you see one panel at a time.
+
+### Try the light curve example
 
 1. Open `data/flux.csv`. Choose `hour` for X and `flux` for Y. Each point
    shows one observation. AURA skips rows with a missing or invalid value
    on either axis and shows the count below the plot.
 2. Enter `4` in **Period** to see how the observations line up over one
    cycle. Phase zero starts at the smallest X value in the plot. Try `6`,
-   then clear the field to return to the original times.
+   then clear the field to return to the original times. Point at a dot
+   or focus the plot and use the left and right arrows to read the
+   original values.
 3. Select **Use as run input** and open `src/period.py` or `src/period.jl`.
-   Save any edits with Ctrl+S or Cmd+S. Enter `5` in **Arguments**.
-4. Select **Run…**. Check the saved script and its arguments, then choose
+   Save any edits with Ctrl+S or Cmd+S. Enter `5` in **Arguments** below the editor.
+4. Select **Run** above the code. Check the command, then choose
    **Run now**. The script runs on the Linux host with your permissions.
-   Only run projects you trust. Use **Stop run** to interrupt a calculation.
+   Only run projects you trust. Use **Stop** to interrupt a calculation.
 5. Read the output and open **Research runs** to compare results.
    For the full logs, open `stdout.txt` and `stderr.txt` in the run folder.
 
@@ -101,7 +116,7 @@ A dot marks each file with unsaved edits. If you close Study, you can
 open the file again in the same session to get your edits back. Closing
 a file tab lets you discard its edits. Save before you close the app.
 If another program changes a file, AURA stops the save. Copy your edits
-before you click **Reload**.
+before you click **Reload from disk**.
 
 ### Inspect a FITS image
 
@@ -166,7 +181,8 @@ in the notebook. Use a script for a separate record in **Research runs**.
 ## Use your own files
 
 Open a session in an empty folder or one that already has your data.
-Choose **Study → Project → Set up project**. AURA creates a hidden
+In **Study**, click the folder name at the top and choose **Set up project**.
+AURA creates a hidden
 `.aura` folder for runs and papers. It leaves your files in place.
 Choose **Create question.md** to write down what you want to test.
 If the file exists, you can open it in the editor.
@@ -192,7 +208,8 @@ Install the packages your script needs first.
 
 ## Choose skills and plugins
 
-Open **Study → Project**. A skill gives the agent steps for a task.
+In **Study**, click the folder name at the top to open project settings.
+A skill gives the agent steps for a task.
 Select a name to read the steps, then choose **Add to project**.
 
 | Skill | When to use it |

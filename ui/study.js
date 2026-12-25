@@ -5,72 +5,127 @@
   const root = host.attachShadow({mode: "open"})
   root.innerHTML = `
     <style>__AURA_STUDY_CSS__</style>
-    <dialog aria-label="Study">
+    <dialog id="studio" aria-label="Study">
       <article>
-        <header><strong>AURA</strong> Study
-          <nav><button id="project" aria-haspopup="dialog">Project</button>
-          <button data-toggle="files" aria-controls="files" aria-expanded="true">Files</button>
-          <button data-toggle="agents" aria-controls="agents" aria-expanded="true">Agents</button>
-          <button id="runs">Research runs</button><button id="papers">Papers</button><button id="close">Close</button></nav>
+        <header id="top">
+          <div class="brand">${glyph("logo")}<strong>AURA</strong></div>
+          <button id="project" title="Project settings and skills" aria-haspopup="dialog"><span>Project</span>${glyph("down")}</button>
+          <button id="quick" aria-haspopup="dialog" aria-label="Go to file">${glyph("search")}<span>Go to file</span><kbd>Ctrl P</kbd></button>
+          <nav aria-label="Layout">
+            <button class="icon" data-toggle="files" title="Files" aria-label="Files" aria-controls="files" aria-expanded="true">${glyph("left")}</button>
+            <button class="icon" data-toggle="agents" title="Agents" aria-label="Agents" aria-controls="agents" aria-expanded="true">${glyph("right")}</button>
+            <span class="separator"></span>
+            <button id="chat" title="Return to chat and keep tabs open">${glyph("chat")}<span>Chat</span></button>
+            ${iconButton("close","close","Close Study")}
+          </nav>
         </header>
+        <nav id="rail" aria-label="Study tools">
+          ${iconButton("explore","files","Explorer")}
+          ${iconButton("lookup","search","Go to file (Ctrl P)")}
+          ${iconButton("add-book","notebook","New notebook")}
+          <span class="separator"></span>
+          ${iconButton("runs","history","Research runs")}
+          ${iconButton("papers","books","Papers")}
+          <span class="space"></span>
+          ${iconButton("theme","sun","Switch theme")}
+          ${iconButton("settings","config","Project settings and skills")}
+        </nav>
         <div class="layout">
-          <aside id="files"><div class="bar"><h2>Project files</h2><button id="refresh">Refresh</button></div>
+          <aside id="files">
+            <div class="panel-title"><h2>Explorer</h2>
+              ${iconButton("new-file","plus","New notebook")}${iconButton("refresh","reload","Refresh files")}
+            </div>
             <details id="new-book"><summary>New notebook</summary>
               <form><label>Name<input required placeholder="analysis" maxlength="150"></label>
               <label>Language<select><option value="python">Python</option><option value="julia">Julia</option></select></label>
-              <button type="submit">Create</button></form>
+              <button class="primary" type="submit">Create</button><button type="button" id="cancel-new">Cancel</button></form>
             </details>
-            <div id="tree"></div>
+            <details id="root-dir" open><summary>${glyph("forward")}<span>Project files</span></summary><div id="tree"></div></details>
+            <details id="outline" hidden open><summary>${glyph("forward")}Outline</summary><div></div></details>
           </aside>
           <div role="separator" tabindex="0" aria-orientation="vertical" aria-label="File panel width" data-resize="files" aria-controls="files"></div>
           <main>
             <div id="tabs" role="tablist" aria-label="Open files"></div>
+            <div class="bar" id="title" hidden>
+              <h2 id="path"></h2>
+              <button id="use" hidden>${glyph("input")}Use as run input</button>
+              ${iconButton("find","search","Find in file (Ctrl F)")}
+              ${iconButton("revert","reload","Reload from disk")}
+              ${iconButton("save","save","Save (Ctrl S)")}
+              <button id="run" hidden title="Review command (F5)">${glyph("run")}Run</button>
+              <button id="stop" hidden>${glyph("stop")}Stop</button>
+            </div>
+            <div id="find-bar" hidden><input aria-label="Find in file" placeholder="Find in file" autocomplete="off">
+              <small role="status"></small>${iconButton("prev-match","down","Previous match")}${iconButton("next-match","down","Next match")}${iconButton("end-find","close","Close find")}</div>
             <div id="page" role="tabpanel" tabindex="0">
-            <div id="empty"><h2>Open a file</h2><p>Choose a Python, Julia or Markdown file to edit.
-              Plot a CSV or TSV table, inspect a FITS image or read a Jupyter notebook.</p></div>
-            <div class="bar" id="title" hidden><h2 id="path"></h2><button id="revert" hidden>Reload</button>
-              <button id="save" hidden disabled>Save</button></div>
-            <div id="editor" hidden><small id="state"></small>
-              <textarea aria-label="Source editor" spellcheck="false" autocorrect="off" autocapitalize="off" wrap="off"></textarea>
-              <small id="cursor"></small>
+              <div id="empty">
+                ${glyph("logo")}<h2>Study</h2>
+                <button id="open-file">${glyph("search")}Go to file <kbd>Ctrl P</kbd></button>
+                <button id="empty-book">${glyph("notebook")}New notebook</button>
+                <button id="empty-runs">${glyph("history")}Research runs</button>
+                <button id="empty-papers">${glyph("books")}Papers</button>
+                <button id="empty-project">${glyph("config")}Project settings</button>
+              </div>
+              <div id="editor" hidden>
+                <textarea aria-label="Source editor" spellcheck="false" autocorrect="off" autocapitalize="off" wrap="off"></textarea>
+              </div>
+              <div id="preview" hidden></div>
+              <div id="plot" hidden>
+                <div class="axes"><label>X<select id="x" aria-label="X axis"></select></label><label>Y<select id="y" aria-label="Y axis"></select></label>
+                  <label title="Use the same unit as X. Leave blank for the original data.">Period<input id="period" type="number" min="0" step="any" placeholder="None"></label></div>
+                <div id="chart-head">${glyph("chart")}<h3></h3><output id="probe"></output></div>
+                <svg id="chart" viewBox="0 0 650 400" role="img" tabindex="0"></svg>
+                <p id="stats" role="status"></p>
+              </div>
             </div>
-            <div id="preview" hidden></div>
-            <div id="plot" hidden>
-              <div class="axes"><label>X axis<select id="x"></select></label><label>Y axis<select id="y"></select></label>
-                <label>Period<input id="period" type="number" min="0" step="any" placeholder="Optional"></label></div>
-              <small>Use the same unit as X. Leave the period blank for the original data.</small>
-              <svg viewBox="0 0 650 400" role="img"></svg>
-              <p id="stats" role="status"></p>
-            </div>
-            <button id="use" hidden>Use as run input</button>
+            <div id="launch" hidden>
+              <div id="dock-bar">
+                <button id="dock" aria-controls="run-body" aria-expanded="true">${glyph("terminal")}Run</button>
+                <button id="history">${glyph("history")}Research runs</button>
+                <span class="space"></span>${iconButton("copy-command","copy","Copy command")}${iconButton("collapse","down","Toggle run panel")}
+              </div>
+              <div id="run-body">
+                <div id="parameters"><label>Input<input id="input" placeholder="Data file (optional)"></label>
+                  <label>Arguments<textarea id="args" rows="1" placeholder="One per line"></textarea></label></div>
+                <pre id="command"></pre>
+                <div id="review-run" hidden>
+                  <p>The script runs on the project host with your permissions. Only run code you trust.</p>
+                  <button id="confirm" class="primary">Run now</button> <button id="cancel">Cancel</button>
+                </div>
+                <pre id="log" hidden aria-live="polite"></pre>
+              </div>
             </div>
           </main>
           <div role="separator" tabindex="0" aria-orientation="vertical" aria-label="Agent panel width" data-resize="agents" aria-controls="agents"></div>
           <aside id="agents">
-            <h2>Science agents</h2>
-            <label>Role<select id="role"></select></label>
-            <span id="target"></span>
-            <label>Question (optional)<textarea id="question" rows="3" placeholder="Could gaps in the data explain this peak?"></textarea></label>
-            <p id="request"></p>
-            <div class="bar"><button id="draft-request">Draft in chat</button><button id="copy">Copy request</button></div>
-            <small id="hint"></small>
-            <div id="launch" hidden>
-              <h3>Run script</h3>
-              <label>Data file (optional)<input id="input" placeholder="data/flux.csv"></label>
-              <label>Arguments, one per line<textarea id="args" rows="2" placeholder="4"></textarea></label>
-              <pre id="command"></pre>
-              <div class="bar"><button id="run">Run…</button><button id="copy-command">Copy command</button></div>
-              <div id="review-run" hidden>
-                <p>The script runs on the project host with your permissions. Only run code you trust.</p>
-                <button id="confirm">Run now</button> <button id="cancel">Cancel</button>
+            <div class="panel-title">${glyph("sparkle")}<h2>Science agents</h2>${iconButton("hide-agents","right","Hide agents")}</div>
+            <div class="agent-content">
+              <div id="specialists" role="group" aria-label="Choose an agent"></div>
+              <select id="role" aria-label="Agent"></select>
+              <section id="context"><h3>Context</h3><span id="target"></span><small id="facts"></small><pre id="snippet" hidden></pre></section>
+              <details id="prompt"><summary>${glyph("forward")}Request preview</summary><p id="request"></p></details>
+            </div>
+            <div id="compose">
+              <div class="message">
+                <textarea id="question" aria-label="Question for agent" rows="3" placeholder="Ask about this file…"></textarea>
+                <div class="bar">${iconButton("copy","copy","Copy request")}
+                  <button id="draft-request" class="primary" title="Add to chat without sending">Draft in chat${glyph("arrow")}</button>
+                </div>
               </div>
-              <button id="stop" hidden>Stop run</button>
-              <pre id="log" hidden aria-live="polite"></pre>
+              <small id="hint"></small>
             </div>
           </aside>
         </div>
-        <footer role="status" aria-live="polite"></footer>
+        <div id="bottom">${glyph("monitor")}<span>Local</span><span class="separator"></span><footer role="status" aria-live="polite"></footer>
+          <span id="state"></span><span id="cursor"></span><span id="format"></span>
+        </div>
       </article>
+      <dialog id="picker" aria-label="Go to file">
+        <div>${glyph("search")}<input type="text" role="combobox" aria-label="Go to file" aria-controls="results" aria-expanded="true" placeholder="Type a file name…" autocomplete="off">
+        ${iconButton("cancel-picker","close","Close file search")}</div>
+        <div id="results" role="listbox" aria-label="Matching files"></div>
+        <small role="status"></small>
+      </dialog>
     </dialog>`
   const get = s => root.querySelector(s)
   const dialog = get("dialog"), role = get("#role"), page = get("#page")
@@ -105,19 +160,27 @@
       if (previous !== dirty()) markDrafts()
     }
     get("#save").disabled = !dirty() || saving || loading
-    get("#state").textContent = dirty() ? "Unsaved edits in this tab · Ctrl / ⌘ S to save" : "Saved on disk"
+    get("#state").textContent = revision ? dirty() ? "Unsaved" : "Saved" : ""
+    get("#state").toggleAttribute("data-edited", dirty())
+    get("#cursor").hidden = !revision
+    get("#find").hidden = !revision
+    get("#run").hidden = get("#launch").hidden || !!running
+    get("#dock").disabled = get("#collapse").disabled = !!running
     updateRequest()
     get("#copy-command").disabled = dirty() || !active
     const busy = Boolean(saving || loading || running)
     editor.readOnly = busy
     get("#run").disabled = busy || dirty() || !revision
     if (busy || dirty()) get("#review-run").hidden = true
-    get("#project").disabled = blocked()
+    get("#chat").disabled = get("#project").disabled = blocked()
     get("#stop").hidden = !running
     for (const id of ["#args", "#input", "#close", "#papers", "#runs", "#revert", "#refresh"]) get(id).disabled = Boolean(running)
 
     const before = editor.value.slice(0, editor.selectionStart)
-    get("#cursor").textContent = "Line " + before.split("\n").length + " · Column " + (before.length - before.lastIndexOf("\n"))
+    const line = before.split("\n").length
+    get("#cursor").textContent = "Ln " + line + ", Col " + (before.length - before.lastIndexOf("\n"))
+    if (revision) tabs.get(active).surface.locate(line)
+    if (revision) updateOutline()
   }
   async function request(payload, apply, controller, fail = text => status(text, true)) {
     const signal = (controller || scope).signal
@@ -135,7 +198,11 @@
     }
   }
   function folder(path, node) {
-    return request({action: "list", path}, ({entries}) => {
+    return request({action: "list", path}, ({entries, project}) => {
+      if (!path) {
+        get("#project span").textContent = project || "Project"
+        get("#root-dir span").textContent = project || "Project files"
+      }
       node.replaceChildren()
       if (!entries.length) node.textContent = "No supported files"
       for (const item of entries) {
@@ -143,7 +210,8 @@
         if (item.kind === "folder") {
           const section = document.createElement("details"), title = document.createElement("summary")
           const children = document.createElement("div")
-          title.textContent = item.name
+          title.innerHTML = glyph("forward") + glyph("folder")
+          title.append(item.name)
           section.append(title, children)
           section.ontoggle = () => {
             if (section.open && !children.childNodes.length) return folder(next, children)
@@ -152,6 +220,8 @@
         } else {
           const button = document.createElement("button")
           button.textContent = item.name
+          fileIcon(button, next)
+          button.title = next
           button.dataset.path = next
           button.toggleAttribute("data-edited", drafts.has(key(next)))
           if (active === next) button.setAttribute("aria-current", "true")
@@ -200,7 +270,10 @@
       select.id = "tab-" + i
       select.title = path
       const name = path.split("/").pop()
-      select.textContent = names.get(name) > 1 ? path : name
+      const caption = document.createElement("span")
+      caption.textContent = names.get(name) > 1 ? path : name
+      select.append(caption)
+      fileIcon(select, path)
       select.setAttribute("role", "tab")
       select.setAttribute("aria-selected", String(current))
       select.setAttribute("aria-controls", "page")
@@ -291,9 +364,13 @@
     panels.showFile()
     const draft = drafts.get(key())
     table = result.rows ? result : null
+    if (!table) setupPlot(null)
     get("#title").hidden = get("#revert").hidden = false
     get("#empty").hidden = true
+    hideFind()
     get("#path").textContent = path
+    fileIcon(get("#path"), path)
+    get("#format").textContent = fileType(path)[1]
     const source = !table && !result.kind
     get("#editor").hidden = get("#save").hidden = !source
     get("#plot").hidden = !table
@@ -314,7 +391,7 @@
       editor.value = draft?.text ?? saved
       const language = /\.jl$/i.test(path) ? "julia" : /\.py$/i.test(path) ? "python" : ""
       tab.surface = codeSurface(editor, () => language, true)
-      editor.oninput = sync
+      editor.oninput = () => { if (!findBar.hidden) hideFind(); sync() }
       editor.onkeyup = editor.onclick = sync
       editor.onselect = sync
       editor.onkeydown = saveShortcut
@@ -340,14 +417,15 @@
         },
         busy(value) {
           for (const id of ["#revert", "#close", "#papers", "#runs"]) get(id).disabled = value
-          get("#project").disabled = value
+          get("#chat").disabled = get("#project").disabled = value
           updateRequest()
         }
       })
     } else if (!mounted) renderPreview(tab.preview, result, (hdu, plane) => open(path, true, {hdu, plane}))
     notebook = tab.notebook
+    updateOutline()
     if (table) {
-      setupPlot()
+      setupPlot(table)
       if (tab.axes) { [x.value, y.value, period.value] = tab.axes; draw() }
     }
     command()
@@ -371,7 +449,7 @@
     }).finally(() => { if (owner === scope) { saving = false; sync() } })
   }
   function saveShortcut(event) {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+    if (studyShortcut(event, "s")) {
       event.preventDefault()
       save()
     }
@@ -381,6 +459,7 @@
   get("#refresh").onclick = () => folder("", get("#tree"))
   function clearPage() {
     active = notebook = revision = table = undefined
+    setupPlot(null)
     saved = get("#question").value = get("#args").value = get("#period").value = ""
     const old = get("#editor .source") || editor
     editor = template.cloneNode()
@@ -389,9 +468,12 @@
     preview.id = "preview"
     preview.hidden = true
     get("#preview").replaceWith(preview)
-    for (const selector of ["#log","#path","#x","#y","svg","#stats","#command","#request"]) get(selector).replaceChildren()
+    for (const selector of ["#log","#path","#x","#y","#chart","#stats","#command","#request"]) get(selector).replaceChildren()
     for (const selector of ["#editor","#plot","#title","#launch","#use"]) get(selector).hidden = true
     get("#empty").hidden = false
+    hideFind()
+    get("#format").textContent = ""
+    updateOutline()
     renderTabs()
     sync()
   }
@@ -413,6 +495,10 @@
   get("#project").onclick = () => { if (!blocked()) return tools.show() }
   function reset() {
     tools.reset()
+    closePicker()
+    get("#root-dir").open = true
+    get("#project span").textContent = "Project"
+    get("#root-dir span").textContent = "Project files"
     parked = false
     disposeTabs()
     running?.abort()
@@ -420,6 +506,7 @@
     scope?.abort()
     scope = new AbortController()
     get("#new-book").open = false
+    showDock(true)
     get("#new-book form").reset()
     get("#tree").replaceChildren()
     get("#input").value = ""
@@ -444,11 +531,152 @@
   })
   dialog.onclose = () => { if (!dialog.open && !parked) reset() }
   dialog.oncancel = event => { if (saving || running || notebook?.busy()) event.preventDefault() }
+  get("#chat").onclick = () => { if (!blocked()) park() }
   get("#close").onclick = () => { if (!saving) dialog.close() }
   for (const target of ["papers", "runs"]) get("#" + target).onclick = () => {
     if (saving) return
     window.dispatchEvent(new Event("aura:show-" + target))
   }
+  // Keep navigation and run controls available without leaving the editor.
+  function showDock(visible) {
+    get("#run-body").hidden = !visible
+    get("#dock").setAttribute("aria-expanded", String(visible))
+    if (!visible) get("#review-run").hidden = true
+  }
+  get("#dock").onclick = get("#collapse").onclick = () => showDock(get("#run-body").hidden)
+  get("#history").onclick = get("#empty-runs").onclick = () => get("#runs").click()
+  get("#settings").onclick = get("#empty-project").onclick = () => get("#project").click()
+  get("#empty-papers").onclick = () => get("#papers").click()
+  get("#explore").onclick = () => get("[data-toggle=files]").click()
+  get("#hide-agents").onclick = () => get("[data-toggle=agents]").click()
+  get("#new-file").onclick = get("#add-book").onclick = get("#empty-book").onclick = () => {
+    if (blocked()) return
+    if (get("#files").hidden) get("#explore").click()
+    get("#new-book").open = true
+    get("#new-book input").focus()
+  }
+  get("#cancel-new").onclick = () => { get("#new-book").open = false; get("#new-file").focus() }
+  function setTheme(value) {
+    const light = value === "light"
+    host.dataset.theme = light ? "light" : "dark"
+    window.dispatchEvent(new CustomEvent("aura:theme", {detail:host.dataset.theme}))
+    get("#theme").innerHTML = glyph(light ? "moon" : "sun")
+    get("#theme").title = "Switch to " + (light ? "dark" : "light") + " theme"
+    get("#theme").setAttribute("aria-label", get("#theme").title)
+  }
+  try { setTheme(localStorage.getItem("aura.study.theme")) } catch { setTheme("dark") }
+  get("#theme").onclick = () => {
+    setTheme(host.dataset.theme === "light" ? "dark" : "light")
+    try { localStorage.setItem("aura.study.theme", host.dataset.theme) } catch { /* Session only. */ }
+  }
+
+  const agentLabels = {
+    "aura-literature":["books", "Literature", "Find papers and citations"],
+    "aura-code":["code", "Programmer", "Write Python and Julia"],
+    "aura-critic":["critic", "Hypothesis critic", "Test other explanations"],
+    "aura-repro":["repro", "Reproducibility", "Compare saved runs"]
+  }
+  for (const [id, [icon, name, detail]] of Object.entries(agentLabels)) {
+    const button = document.createElement("button")
+    button.dataset.role = id
+    button.title = roles[id]
+    button.innerHTML = '<span class="role-icon">' + glyph(icon) + '</span><span>' + name + '<small>' + detail + '</small></span>' + glyph("check")
+    button.onclick = () => { role.value = id; updateRequest() }
+    get("#specialists").append(button)
+  }
+
+  const {picker, closePicker} = filePicker(get, tabs, blocked, request, async path => {
+    await open(path)
+    if (active === path && revision) editor.focus()
+  })
+
+  const findBar = get("#find-bar"), needle = get("#find-bar input")
+  let match = 0, positions = []
+  function hideFind() {
+    findBar.hidden = true
+    positions = []
+    needle.value = ""
+  }
+  function goto(start, end = start, focus = true) {
+    const line = editor.value.slice(0, start).split("\n").length - 1
+    const height = parseFloat(getComputedStyle(editor).lineHeight) || 22
+    if (focus) editor.focus()
+    editor.setSelectionRange(start, end)
+    editor.scrollTop = Math.max(0, line * height - editor.clientHeight / 3)
+    const column = start - (start ? editor.value.lastIndexOf("\n", start-1) + 1 : 0)
+    editor.scrollLeft = Math.max(0, column * height * .38 - editor.clientWidth / 3)
+    tabs.get(active).surface.align()
+    sync()
+  }
+  function reveal(index) {
+    if (positions.length) {
+      match = (index + positions.length) % positions.length
+      goto(positions[match], positions[match] + needle.value.length, false)
+    }
+    get("#find-bar small").textContent = needle.value ? (positions.length ? (match+1) + " / " + positions.length : "No matches") : ""
+  }
+  needle.oninput = () => {
+    positions = []
+    if (needle.value) {
+      const literal = needle.value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+      for (const item of editor.value.matchAll(new RegExp(literal,"giu"))) positions.push(item.index)
+    }
+    reveal(0)
+  }
+  get("#find").onclick = () => {
+    if (!revision) return
+    const selection = editor.value.slice(editor.selectionStart, editor.selectionEnd)
+    findBar.hidden = false
+    if (selection && selection.length < 120 && !selection.includes("\n")) needle.value = selection
+    needle.focus()
+    needle.select()
+    needle.oninput()
+  }
+  get("#end-find").onclick = () => { hideFind(); editor.focus() }
+  get("#next-match").onclick = () => reveal(match+1)
+  get("#prev-match").onclick = () => reveal(match-1)
+  needle.onkeydown = event => {
+    if (event.key === "Enter") { event.preventDefault(); reveal(match + (event.shiftKey ? -1 : 1)) }
+  }
+  dialog.addEventListener("keydown", event => {
+    if (picker.open || get("#tools").open || event.isComposing) return
+    if (studyShortcut(event, "p")) get("#quick").click()
+    else if (studyShortcut(event, "b") && !event.shiftKey) get("#explore").click()
+    else if (studyShortcut(event, "f") && revision && !get("main").hidden) get("#find").click()
+    else if (event.key === "Escape" && !findBar.hidden) get("#end-find").click()
+    else if (event.key === "F5" && !get("#launch").hidden) { panels.showFile(); get("#run").click() }
+    else return
+    event.preventDefault()
+  })
+
+  let outlined, previousText
+  function updateOutline() {
+    const text = revision ? editor.value : ""
+    if (outlined === active && previousText === text) return
+    outlined = active
+    previousText = text
+    const list = get("#outline div")
+    list.replaceChildren()
+    if (revision) {
+      const notes = /\.md$/i.test(active)
+      const symbols = notes ? /^#{1,6}\s+(.+)$/gm :
+        /^(?:(?:async |mutable )?(def|function|class|struct|module)\s+)?([\p{L}_][\p{L}_\d!]*)(?=\s*(?:\(|:|=(?!=)|$))/gmu
+      for (const symbol of text.matchAll(symbols)) {
+        const name = notes ? symbol[1] : symbol[2]
+        const kind = notes ? "heading" : symbol[1] || "variable"
+        if (kind === "variable" && !/^[ \t]*=[^=]/.test(text.slice(symbol.index+name.length, symbol.index+name.length+100))) continue
+        const button = document.createElement("button")
+        button.innerHTML = glyph(notes ? "notes" : kind === "variable" ? "variable" : "code")
+        button.className = kind
+        button.append(name)
+        button.onclick = () => { panels.showFile(); goto(symbol.index) }
+        list.append(button)
+        if (list.children.length === 100) break
+      }
+    }
+    get("#outline").hidden = !list.childElementCount
+  }
+
   const tasks = {
     "aura-literature": "Find relevant papers in my saved library and give their citation keys.",
     "aura-code": "Check the analysis and suggest a Python or Julia test. Show the code before editing files.",
@@ -457,6 +685,9 @@
   }
   for (const [id, name] of Object.entries(roles)) role.add(new Option(name, id))
   function updateRequest() {
+    for (const button of get("#specialists").children) {
+      button.setAttribute("aria-pressed", String(button.dataset.role === role.value))
+    }
     const question = get("#question").value.trim()
     const unsaved = drafts.has(key())
     let lines = ""
@@ -465,7 +696,18 @@
       const first = line(editor.selectionStart), last = line(editor.selectionEnd - 1)
       lines = first === last ? ", line " + first : ", lines " + first + "–" + last
     }
-    get("#target").textContent = active ? active + lines : "Open a file to ask an agent."
+    const target = get("#target"), caption = active ? active + lines : "Open a file to ask an agent."
+    if (target.textContent !== caption) {
+      target.textContent = caption
+      if (active) fileIcon(target, active)
+    }
+    const snippet = get("#snippet")
+    snippet.hidden = !lines
+    snippet.textContent = lines ? editor.value.slice(editor.selectionStart, Math.min(editor.selectionEnd, editor.selectionStart+400)) : ""
+    const result = tabs.get(active)?.result
+    get("#facts").textContent = table ? table.rows.length + " rows · " + table.headers.length + " columns" :
+      notebook ? result.cells.length + " cells" : result?.kind === "fits" && result.pixels ? result.width + " × " + result.height + " pixels" : ""
+    get("#prompt").hidden = !active
     get("#question").disabled = !active
     const prompt = active ?
       "Ask " + role.value + " to review the project file " + JSON.stringify(active) + lines +
@@ -473,7 +715,7 @@
     if (get("#request").textContent !== prompt) get("#request").textContent = prompt
     get("#copy").disabled = get("#draft-request").disabled = !active || unsaved || blocked()
     get("#hint").textContent = unsaved ? "Save your changes before asking for a review." :
-      "Check the request in Standard mode before you send it."
+      "Review in chat before sending."
   }
   role.onchange = get("#question").oninput = updateRequest
   function appendDraft(text) {
@@ -506,6 +748,7 @@
       quote("./" + active), ...args.map(quote)].join(" ")
   }
   get("#run").onclick = () => {
+    showDock(true)
     get("#review-run").hidden = false
     get("#confirm").focus()
   }
@@ -540,97 +783,5 @@
     status("Selected " + active + ". Open a script to prepare the command.")
   }
 
-  const x = get("#x"), y = get("#y"), period = get("#period"), svg = get("svg")
-  const number = value => /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim()) ? Number(value) : NaN
-  function setupPlot() {
-    x.replaceChildren()
-    y.replaceChildren()
-    period.value = ""
-    table.headers.forEach((label, i) => {
-      if (!table.rows.some(row => Number.isFinite(number(row[i])))) return
-      const title = (i + 1) + " · " + (label.trim() || "Untitled")
-      for (const select of [x,y]) select.add(new Option(title, String(i)))
-    })
-    x.selectedIndex = 0
-    y.selectedIndex = 1
-    draw()
-  }
-  function element(tag, attrs, text) {
-    const node = document.createElementNS("http://www.w3.org/2000/svg", tag)
-    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value)
-    if (text !== undefined) node.textContent = text
-    svg.append(node)
-    return node
-  }
-  function draw() {
-    if (!table) return
-    svg.replaceChildren()
-    svg.style.display = "none"
-    svg.removeAttribute("aria-label")
-    const stats = get("#stats")
-    if (!x.value || !y.value || x.value === y.value) {
-      stats.textContent = "Choose two different numeric columns."
-      return
-    }
-    const fold = period.value !== "", p = Number(period.value)
-    if (period.validity.badInput || (fold && !(p > 0 && Number.isFinite(p)))) {
-      stats.textContent = "Use a positive period."
-      return
-    }
-    const points = []
-    for (const row of table.rows) {
-      const a = number(row[x.value]), b = number(row[y.value])
-      if (Number.isFinite(a) && Number.isFinite(b)) points.push([a,b])
-    }
-    if (!points.length) {
-      stats.textContent = "No rows have a number in both columns."
-      return
-    }
-    let left = Math.min(...points.map(pt => pt[0])), right = Math.max(...points.map(pt => pt[0]))
-    let low = Math.min(...points.map(pt => pt[1])), high = Math.max(...points.map(pt => pt[1]))
-    const start = left
-    if (!Number.isFinite(right - left) || !Number.isFinite(high - low)) {
-      stats.textContent = "The range is too large. Rescale these columns first."
-      return
-    }
-    if (fold) {
-      for (const pt of points) pt[0] = ((pt[0] - start) % p) / p
-      left = 0
-      right = 1
-    }
-    const px = a => right === left ? 355 : 92 + 526 * ((a - left) / (right - left))
-    const py = b => high === low ? 180 : 330 - 300 * ((b - low) / (high - low))
-    const label = (a,b,text,anchor = "middle") => element("text", {
-      x:a, y:b, fill:"var(--dim)", "text-anchor":anchor, "font-size":13
-    }, text)
-    // Show small changes in large values such as Julian dates.
-    const offset = (a,b) => a !== b && Math.abs(a) > 1000 * (b - a) ? a : 0
-    const dx = offset(left, right), dy = offset(low, high)
-    const format = n => String(Number(n.toPrecision(6)))
-    const xName = fold ? "Phase" : x.selectedOptions[0].text + (dx ? " (offset from " + dx + ")" : "")
-    const yName = y.selectedOptions[0].text + (dy ? " (offset from " + dy + ")" : "")
-    svg.style.display = "block"
-    svg.setAttribute("aria-label", yName + " by " + xName + ", " + points.length + " points")
-    for (let i = 0; i <= 4; i++) {
-      const a = (left - dx) + (right - left) * (i / 4)
-      const b = (low - dy) + (high - low) * (i / 4)
-      if (right !== left || i === 0) {
-        const u = right === left ? 355 : 92 + 526 * i / 4
-        element("line", {x1:u,x2:u,y1:24,y2:338,stroke:"var(--line)"})
-        label(u,358,format(a))
-      }
-      if (high !== low || i === 0) {
-        const v = high === low ? 180 : 330 - 300 * i / 4
-        element("line", {x1:86,x2:625,y1:v,y2:v,stroke:"var(--line)"})
-        label(80,v+5,format(b),"end")
-      }
-    }
-    label(355,388,xName.slice(0,52))
-    label(90,16,yName.slice(0,52),"start")
-    element("path", {d:points.map(([a,b]) => "M" + px(a).toFixed(2) + " " + py(b).toFixed(2) + "h0").join(" "),
-      stroke:"var(--accent)", "stroke-linecap":"round", "stroke-width":points.length > 800 ? 3 : 7, fill:"none"})
-    stats.textContent = points.length + " points · " + (table.rows.length - points.length) + " rows skipped" +
-      (fold ? " · Phase zero at X = " + start + ". Points can overlap." : "")
-  }
-  x.onchange = y.onchange = period.oninput = draw
+  const {setupPlot, draw, x, y, period} = studyPlot(get, page)
 })()

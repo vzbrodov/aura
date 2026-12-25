@@ -31,6 +31,23 @@ class Study(unittest.TestCase):
         )
         return json.loads(result.stdout)
 
+    def test_quick_open_only_lists_visible_project_files(self):
+        folder = self.root / "src"
+        folder.mkdir()
+        (folder / "stats.jl").write_text("1")
+        (folder / "skip.txt").touch()
+        (folder / ".env.py").touch()
+        (folder / "linked.py").symlink_to(self.file)
+        (self.root / "parent").symlink_to(self.root.parent)
+        for skip in (".git", ".aura", "node_modules"):
+            (self.root / skip).mkdir()
+            (self.root / skip / "secret.md").touch()
+        self.assertEqual(self.request("list", "")["project"], "study")
+        result = self.request("files", "")
+        self.assertEqual(result["paths"], ["light.py", "src/stats.jl"])
+        self.assertFalse(result["limited"])
+        self.assertIn("error", self.request("files", ".."))
+
     def test_project_setup_keeps_files_and_never_replaces_a_question(self):
         def project(op):
             return self.request("project", "", op=op)
