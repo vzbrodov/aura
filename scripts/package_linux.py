@@ -20,6 +20,7 @@ OUTPUT = ROOT / "build/packages"
 RESEARCH = (
     "aura_papers.py",
     "scripts/study.py",
+    "scripts/project.py",
     "scripts/preview.py",
     "scripts/launch.py",
     "scripts/cells.py",
@@ -30,6 +31,8 @@ RESEARCH = (
     "examples/period/period.py",
     "examples/period/period.jl",
     "skills/check-result/SKILL.md",
+    "skills/review-period/SKILL.md",
+    "skills/check-sources/SKILL.md",
     "ui/report.html",
     "ui/research.js",
 )

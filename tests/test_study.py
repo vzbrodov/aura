@@ -31,6 +31,99 @@ class Study(unittest.TestCase):
         )
         return json.loads(result.stdout)
 
+    def test_project_setup_keeps_files_and_never_replaces_a_question(self):
+        def project(op):
+            return self.request("project", "", op=op)
+
+        self.assertFalse(project("list")["ready"])
+        self.assertEqual(list(self.root.iterdir()), [self.file])
+        self.assertTrue(project("setup")["ready"])
+        self.assertTrue((self.root / ".aura/runs.json").is_file())
+        self.assertTrue((self.root / ".aura/papers.json").is_file())
+        self.assertIn("error", project("setup"))
+        self.assertTrue(project("question")["question"])
+        question = self.root / "question.md"
+        question.write_text("Keep these notes")
+        self.assertIn("error", project("question"))
+        self.assertEqual(question.read_text(), "Keep these notes")
+        self.assertEqual(self.file.read_bytes(), b"\xef\xbb\xbfprint(1)\r\n")
+        self.assertFalse((self.root / ".dsh").exists())
+
+    def test_skill_install_review_disable_and_restore(self):
+        def project(op, **extra):
+            return self.request("project", "", op=op, name="review-period", **extra)
+
+        preview = project("preview")
+        self.assertIn("name: review-period", preview["text"])
+        self.assertFalse((self.root / ".dsh").exists())
+        self.assertTrue(project("install")["skills"][0]["enabled"])
+        self.assertIn("error", project("install"))
+        current = project("read")
+        self.assertEqual(current["text"], preview["text"])
+        self.assertFalse(
+            project("toggle", revision=current["revision"])["skills"][0]["enabled"]
+        )
+        base = self.root / ".dsh/skills/review-period"
+        self.assertFalse((base / "SKILL.md").exists())
+        self.assertIn("error", project("toggle", revision=current["revision"]))
+        off = project("read")
+        self.assertTrue(
+            project("toggle", revision=off["revision"])["skills"][0]["enabled"]
+        )
+        path = base / "SKILL.md"
+        self.assertEqual(path.read_text(), preview["text"])
+        path.write_text("Other edits")
+        self.assertIn("error", project("toggle", revision=current["revision"]))
+        self.assertEqual(path.read_text(), "Other edits")
+
+    def test_custom_skills_are_local_and_cannot_overwrite_existing_files(self):
+        def create(name, description="Check the units"):
+            return self.request(
+                "project",
+                "",
+                op="create",
+                name=name,
+                description=description,
+                steps="Read the header. Flag missing units.",
+            )
+
+        for name in ["../other", "a/b", "", "check-result", "a--b", "A", "x" * 65]:
+            self.assertIn("error", create(name))
+        self.assertIn("error", create("check-units", "units\n---\nother"))
+        self.assertFalse((self.root / ".dsh").exists())
+        self.assertTrue(create("check-units", "Units: µm")["skills"][0]["enabled"])
+        self.assertIn("error", create("check-units"))
+        text = (self.root / ".dsh/skills/check-units/SKILL.md").read_text()
+        self.assertIn('description: "Units: µm"', text)
+        self.assertIn("Flag missing units.", text)
+        self.assertIn("error", self.request("project", "src", op="setup"))
+
+    def test_project_skips_links_and_conflicting_skill_files(self):
+        outside = self.root.parent / "outside"
+        outside.mkdir()
+        for name in [".dsh", ".aura", "question.md"]:
+            (self.root / name).symlink_to(outside)
+        result = self.request("project", "", op="list")
+        for issue in ["skillError", "problem", "questionError"]:
+            self.assertIn(issue, result)
+        for op in ["setup", "question", "install"]:
+            self.assertIn(
+                "error", self.request("project", "", op=op, name="check-result")
+            )
+        self.assertEqual(list(outside.iterdir()), [])
+        (self.root / ".dsh").unlink()
+        base = self.root / ".dsh/skills/test"
+        base.mkdir(parents=True)
+        active = base / "SKILL.md"
+        active.symlink_to(self.file)
+        self.assertIn("error", self.request("project", "", op="read", name="test"))
+        active.unlink()
+        active.write_text("one")
+        (base / "SKILL.md.disabled").write_text("two")
+        self.assertTrue(self.request("project", "", op="list")["skills"][0]["blocked"])
+        self.assertIn("error", self.request("project", "", op="toggle", name="test"))
+        self.assertEqual(active.read_text(), "one")
+
     def test_save_preserves_mode_and_text_format(self):
         original = self.request("open", "light.py")
         self.assertEqual(original["text"], "print(1)\r\n")

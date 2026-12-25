@@ -27,6 +27,9 @@ for root in "$scratch/deb" "$scratch/rpm"; do
   test -s "$root/study/.aura/report.html"
   test -s "$root/study/light-curve.ipynb"
   test -s "$root/study/data/stars.fits"
+  (cd "$root/study" && python3 -I -S -B "$root/opt/aura/scripts/study.py" <<<'{"action":"project","path":"","op":"install","name":"review-period"}') |
+    python3 -c 'import json, sys; assert any(s["name"] == "review-period" and s["enabled"] for s in json.load(sys.stdin)["skills"])'
+  test -s "$root/opt/aura/skills/check-sources/SKILL.md"
   test -s "$root/opt/aura/scripts/launch.py"
   test -s "$root/opt/aura/scripts/cells.jl"
   printf 'eCA9IDM=\neCAqIDQ=\n' | python3 -I -u "$root/opt/aura/scripts/cells.py" |

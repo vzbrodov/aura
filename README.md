@@ -165,6 +165,14 @@ in the notebook. Use a script for a separate record in **Research runs**.
 
 ## Use your own files
 
+Open a session in an empty folder or one that already has your data.
+Choose **Study → Project → Set up project**. AURA creates a hidden
+`.aura` folder for runs and papers. It leaves your files in place.
+Choose **Create question.md** to write down what you want to test.
+If the file exists, you can open it in the editor.
+
+### From a terminal
+
 Start a new project with `python3 aura.py new projects/my-study`.
 To keep working in an existing folder, use `attach` once. It only adds a
 hidden `.aura` folder. It stops if that folder already exists.
@@ -181,6 +189,29 @@ Use paths from your project folder for the script and data. Repeat
 AURA uses the project's `.venv` for Python if it finds one. Otherwise it
 uses the Python that started AURA. Julia runs with `--project=.`.
 Install the packages your script needs first.
+
+## Choose skills and plugins
+
+Open **Study → Project**. A skill gives the agent steps for a task.
+Select a name to read the steps, then choose **Add to project**.
+
+| Skill | When to use it |
+| --- | --- |
+| [check-result](skills/check-result/SKILL.md) | Compare two saved runs and check what changed. |
+| [review-period](skills/review-period/SKILL.md) | Check if the times of your observations could explain a peak. |
+| [check-sources](skills/check-sources/SKILL.md) | Find which papers support a claim in your notes. |
+
+To add your own steps, choose **Write a skill**. Enter a name such as
+`check-units`, describe when to use it and write the instructions.
+Choose **Save and enable**. Open the skill and select **Draft in chat**.
+Review the request in Standard mode before you send it.
+
+AURA saves these skills in `.dsh/skills` in the project folder. Check
+what you share in Git. **Disable skill** keeps the file so you can enable
+it later. Start a new session if the skill list is out of date.
+
+Use **Open plugin manager** to install or manage plugins for the app.
+Only install plugins you trust. A plugin can run code.
 
 ## Find papers
 
@@ -333,10 +364,6 @@ python3 scripts/harness.py web
 
 For the desktop app, use `python3 scripts/harness.py desktop` after install.
 Both commands use a separate profile in `~/.aura/harness`.
-
-New projects include
-the [check-result skill](skills/check-result/SKILL.md). You can ask an agent
-to check two runs and suggest a test for another explanation.
 
 ## Build Linux packages
 

@@ -226,8 +226,35 @@ def add_project_service(tree):
     )
 
 
+def add_project_tools(tree):
+    manager = tree / "packages/client/ui-plugin-manager/src/client/index.ts"
+    source = manager.read_text(encoding="utf-8")
+    anchor = "      yield () => { void disposeNavigation() }"
+    if source.count(anchor) != 1:
+        raise ValueError("Cannot find the plugin manager on this source version.")
+    listener = (ROOT / "ui/plugin-navigation.ts").read_text(encoding="utf-8")
+    manager.write_text(source.replace(anchor, listener + anchor), encoding="utf-8")
+
+    # Nested studies keep their own skills even inside a larger Git repository.
+    discovery = tree / "packages/skill/skill-filesystem/src/discover.ts"
+    source = discovery.read_text(encoding="utf-8")
+    changes = {
+        "const hasGitMarker = async (dir: string)": "const hasProjectMarker = async (dir: string, name: string)",
+        "const marker = host.path.join(dir, '.git')": "const marker = host.path.join(dir, name)",
+        "if (await hasGitMarker(current))": "if (await hasProjectMarker(current, '.git') || await hasProjectMarker(current, '.aura/runs.json'))",
+    }
+    for anchor, updated in changes.items():
+        if source.count(anchor) != 1:
+            raise ValueError(
+                "Cannot find the project skill search on this source version."
+            )
+        source = source.replace(anchor, updated)
+    discovery.write_text(source, encoding="utf-8")
+
+
 def add_research_panel(tree):
     add_project_service(tree)
+    add_project_tools(tree)
     client = tree / "packages/client"
     preview = client / "ui-sidebar-documentpreview/src/client/index.ts"
     source = preview.read_text(encoding="utf-8")
@@ -293,7 +320,7 @@ def add_research_panel(tree):
     )
     study = "\n".join(
         (ROOT / f"ui/{name}.js").read_text(encoding="utf-8")
-        for name in ("code", "panels", "study-preview", "notebook", "study")
+        for name in ("code", "panels", "study-preview", "notebook", "project", "study")
     )
     style = (ROOT / "ui/study.css").read_text(encoding="utf-8")
     study = study.replace("__AURA_STUDY_CSS__", style)

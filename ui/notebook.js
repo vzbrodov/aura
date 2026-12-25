@@ -145,11 +145,27 @@ function mountNotebook(panel, model, api) {
     editor.setAttribute("aria-label", cell.type + " cell " + (index+1))
     editor.value = cell.source
     editor.spellcheck = false
-    const resize = () => { editor.rows = Math.min(22, Math.max(2, editor.value.split("\n").length)) }
+    const resize = () => {
+      editor.rows = Math.min(22, Math.max(2, editor.value.split("\n").length))
+      if (run || !editor.clientWidth) return
+      // Notes wrap as the center column changes width.
+      editor.style.height = "auto"
+      editor.style.height = Math.min(540, editor.scrollHeight + 2) + "px"
+    }
+    let observer
+    if (!run && typeof ResizeObserver === "function") {
+      let width
+      observer = new ResizeObserver(() => {
+        if (width === editor.clientWidth) return
+        width = editor.clientWidth
+        resize()
+      })
+      observer.observe(editor)
+    }
     resize()
     const output = add(box, "div")
     const surface = run ? codeSurface(editor, () => language.value) : null
-    const row = {box, cell, label, index, output, run, editor, surface}
+    const row = {box, cell, label, index, output, run, editor, surface, observer}
     rows.push(row)
     paint(row)
     if (run) run.onclick = () => execute([row])
@@ -207,7 +223,10 @@ function mountNotebook(panel, model, api) {
   refresh()
   return {busy, dispose() {
     disposed = true
-    for (const row of rows) row.surface?.dispose()
+    for (const row of rows) {
+      row.surface?.dispose()
+      row.observer?.disconnect()
+    }
     reset()
   }}
 }

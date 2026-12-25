@@ -249,6 +249,8 @@ class ScienceProject(unittest.TestCase):
             "packages/experimental/liveshare/src/endpoint-classification.ts",
             client + "ui-primitives/src/client/FishLogo.tsx",
             client + "ui-conversation/src/client/input/hub.ts",
+            client + "ui-plugin-manager/src/client/index.ts",
+            "packages/skill/skill-filesystem/src/discover.ts",
             sidebar,
             preview,
             hero,

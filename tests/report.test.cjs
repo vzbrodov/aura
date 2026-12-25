@@ -947,3 +947,157 @@ test("New notebook saves a draft and Run all stops at an error", async t => {
   assert.equal(cleared.cells[0].source, "1 / 0")
   dialog.close()
 })
+
+function projectPanel(panel) {
+  const tools = panel.get("#tools")
+  tools.showModal = () => { tools.open = true }
+  tools.close = () => { tools.open = false }
+  return tools
+}
+
+test("Study sets up the active folder, previews skills and opens the research question", async t => {
+  const project = mkdtempSync(join(tmpdir(), "aura-tools-"))
+  t.after(() => rmSync(project, {recursive:true, force:true}))
+  const service = projectService(project, "owner", "auraStudy")
+  const panel = workspace(t, undefined, "study", service)
+  const {open, get} = panel
+  const tools = projectPanel(panel)
+  open()
+  await get("#project").onclick()
+  assert.equal(tools.open, true)
+  assert.deepEqual(readdirSync(project), [])
+  await get("#project-info button").onclick()
+  assert.deepEqual(readdirSync(project), [".aura"])
+  assert.equal(get("#skill-list").hidden, false)
+  const find = name => get('[data-skill="' + name + '"]')
+  const preview = async name => {
+    const row = find(name)
+    row.open = true
+    await row.ontoggle()
+    return row
+  }
+  const item = await preview("review-period")
+  assert.match(item.querySelector("pre").textContent, /time unit/)
+  assert.deepEqual(readdirSync(project), [".aura"])
+  await item.querySelector("button").onclick()
+  assert.equal(find("review-period").querySelector("small").textContent, "On")
+  const enabled = await preview("review-period")
+  let prompt
+  panel.window.addEventListener("aura:draft-review", event => {
+    prompt = event.detail.text
+    event.detail.applied = true
+  })
+  enabled.querySelector("button:last-child").click()
+  assert.match(prompt, /review-period\/SKILL\.md/)
+  assert.equal(panel.dialog.open, false)
+  open()
+  await get("#project").onclick()
+  await (await preview("review-period")).querySelector("button").onclick()
+  assert.equal(find("review-period").querySelector("small").textContent, "Off")
+  const form = get("#new-skill form")
+  form.elements[0].value = "check-units"
+  form.elements[1].value = "Check all units."
+  form.elements[2].value = "Look for <img src=x> in notes."
+  await form.onsubmit({preventDefault() {}})
+  const custom = await preview("check-units")
+  assert.match(custom.querySelector("pre").textContent, /<img src=x>/)
+  assert.equal(custom.querySelector("img"), null)
+  await get("#project-info button").onclick()
+  assert.equal(tools.open, false)
+  assert.ok(get('[data-path="question.md"]'))
+  assert.equal(get("#path").textContent, "question.md")
+  assert.match(get("#editor textarea").value, /Research question/)
+})
+
+test("Project settings ignore late replies and clear form text when switching sessions", async t => {
+  const late = Promise.withResolvers()
+  const panel = workspace(t, undefined, "study", async (session, payload) => {
+    if (JSON.parse(payload).action === "list") return {ok:true, value:'{"entries":[]}'}
+    if (session === "alpha") return late.promise
+    return {ok:true, value:JSON.stringify({name:"Star B", ready:true, catalog:[], skills:[]})}
+  })
+  const {get, open, select} = panel
+  const tools = projectPanel(panel)
+  open()
+  const old = get("#project").onclick()
+  get("#new-skill textarea").value = "First session only"
+  select("beta")
+  assert.equal(tools.open, false)
+  assert.equal(get("#new-skill textarea").value, "")
+  await get("#project").onclick()
+  late.resolve({ok:true, value:JSON.stringify({name:"Star A", ready:true, catalog:[], skills:[]})})
+  await old
+  assert.equal(get("#project-name").textContent, "Star B")
+  assert.equal(tools.getAttribute("aria-busy"), "false")
+})
+
+test("Project opens the native plugin list and keeps the current Study tab", async t => {
+  const panel = workspace(t, undefined, "study", async (_, payload) => {
+    const data = {list:{entries:[{name:"note.md"}]}, open:{text:"note",revision:"r"},
+      project:{name:"Star", ready:true, catalog:[], skills:[]}}
+    return {ok:true,value:JSON.stringify(data[JSON.parse(payload).action])}
+  })
+  const {get, open, window, dialog} = panel
+  projectPanel(panel)
+  open()
+  await settled()
+  await get('[data-path="note.md"]').onclick()
+  const editor = get("#editor textarea")
+  await get("#project").onclick()
+  get("#plugins").click()
+  assert.match(get("#tools footer").textContent, /unavailable/)
+  const listener = readFileSync(join(root, "ui/plugin-navigation.ts"), "utf8")
+  const manager = readFileSync(join(app, "packages/client/ui-plugin-manager/src/client/index.ts"), "utf8")
+  assert.ok(manager.includes(listener))
+  let opened = 0
+  const install = new window.Function(stripTypeScriptTypes("function* register(openList) {\n" + listener + "} ") + "return register")()
+  const dispose = install(() => opened++).next().value
+  get("#plugins").click()
+  assert.equal(opened, 1)
+  assert.equal(dialog.open, false)
+  open()
+  assert.equal(get("#editor textarea"), editor)
+  dispose()
+  window.dispatchEvent(new window.Event("aura:open-plugins"))
+  assert.equal(opened, 1)
+})
+
+test("native skill discovery finds a nested study before the parent Git root", async t => {
+  const fs = require("node:fs")
+  const path = require("node:path")
+  const repo = mkdtempSync(join(tmpdir(), "aura-skills-"))
+  t.after(() => rmSync(repo, {recursive:true,force:true}))
+  fs.mkdirSync(join(repo, ".git"))
+  const cwd = join(repo, "star")
+  execFileSync("python3", [join(root, "aura.py"), "new", cwd], {stdio:"ignore"})
+  const source = readFileSync(join(app, "packages/skill/skill-filesystem/src/discover.ts"), "utf8")
+  const scan = new Function("return " + stripTypeScriptTypes(
+    source.slice(source.indexOf("export async function scanSkillRoots")).replace("export ", "")
+  ))()
+  const files = {
+    resolve: displayPath => ({displayPath}),
+    processPath: target => target.displayPath,
+    listDir: ({displayPath}) => readdirSync(displayPath, {withFileTypes:true}).map(entry => ({
+      name:entry.name, type:entry.isDirectory() ? "directory" : "file",
+      target:{displayPath:join(displayPath, entry.name)}
+    })),
+    stat: ({displayPath}) => {
+      const info = fs.statSync(displayPath, {throwIfNoEntry:false})
+      if (info) return {type:info.isDirectory() ? "directory" : "file", size:info.size}
+    },
+    readText: target => readFileSync(target.displayPath, "utf8")
+  }
+  const discover = async () => (await scan({projectCwd:join(cwd,"src")}, {cwd,path,files})).roots[0]
+  const local = await discover()
+  assert.equal(local.path, join(cwd, ".dsh/skills"))
+  assert.match(local.entries[0].content, /name: check-result/)
+  const service = projectService(cwd, "owner", "auraStudy")
+  const request = async (op, extra={}) => JSON.parse((await service("alpha", JSON.stringify({
+    action:"project",path:"",op,name:"check-result",...extra
+  }), new AbortController().signal)).value)
+  const {revision} = await request("read")
+  await request("toggle", {revision})
+  assert.equal((await discover()).entries.length, 0)
+  fs.renameSync(join(cwd, ".aura"), join(cwd, "backup"))
+  assert.equal((await discover()).path, join(repo, ".dsh/skills"))
+})

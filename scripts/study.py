@@ -15,6 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import notebook
 import preview
+import project
 
 EDIT = (".py", ".jl", ".md")
 TABLE = (".csv", ".tsv")
@@ -155,6 +156,8 @@ def handle(message):
         raise TypeError("Invalid request.")
     path = message.get("path")
     action = message.get("action")
+    if action == "project" and path == "":
+        return project.handle(message)
     if not isinstance(path, str):
         raise TypeError("Choose a project path.")
     parts = path.split("/") if path else []

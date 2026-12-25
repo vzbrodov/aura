@@ -53,7 +53,7 @@ def new_project(path, example=False):
     attach(path)
     for name in ("data", "src", "papers", "results"):
         (path / name).mkdir(parents=True)
-    shutil.copytree(ROOT / "skills", path / ".dsh/skills")
+    shutil.copytree(ROOT / "skills/check-result", path / ".dsh/skills/check-result")
     (path / ".gitignore").write_text(
         ".aura/\n.dsh/\n.env*\n.venv/\ndata/\npapers/\nresults/\n"
     )

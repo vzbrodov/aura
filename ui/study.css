@@ -142,3 +142,33 @@ footer{font-size:12px;padding:7px 16px}
   .tab{max-width:190px}.tab .dismiss{padding-inline:11px}
   #preview > nav:first-child{top:-9px}
 }
+
+#tools{width:min(590px,96vw);height:fit-content;max-height:90dvh;overflow:hidden;border:1px solid var(--line);border-radius:12px}
+#tools[open]{display:flex;flex-direction:column}
+#tools header{padding:13px 20px;flex-wrap:nowrap}
+#tools header h2{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tools header nav{flex:none}
+#project-name{font-size:17px;letter-spacing:-.02em}
+#tools .settings{padding:0 20px;overflow:auto}
+#tools .settings section{padding:16px 0}
+#tools section+section{border-top:1px solid var(--line)}
+#tools h3{font-size:15px;margin:0}
+#tools p{font-size:14px;line-height:1.45;margin:5px 0 12px}
+#tools footer:empty{display:none}
+#tools button{font-size:13px;padding:7px 12px}
+#project-info button,#new-skill button,#skill-rows button{background:var(--accent);color:var(--sky);font-weight:600}
+#skill-rows{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+#skill-rows details+details{border-top:1px solid var(--line)}
+#skill-rows summary,#new-skill summary{padding:10px 12px;font-weight:550;font-size:14px}
+#skill-rows summary small{float:right;font-weight:400}
+#skill-rows summary[data-on] small,#new-skill summary{color:var(--accent)}
+#skill-rows details[open] summary{background:var(--paper)}
+#skill-rows details>div{padding:0 12px 12px}
+#skill-rows p{padding:8px 12px 0;margin:0}
+#skill-rows pre{max-height:220px;overflow:auto;user-select:text}
+#new-skill summary{padding-inline:0}
+#new-skill form{padding-bottom:14px}
+#new-skill textarea{font:14px/1.55 system-ui,sans-serif;resize:vertical;white-space:pre-wrap;color:var(--ink);margin:5px 0 11px}
+.skill-actions{display:flex;gap:8px;flex-wrap:wrap}
+#skill-rows summary span{overflow-wrap:anywhere}
+#skill-rows .skill-actions button:not(:only-child):first-child{background:var(--sky);color:var(--dim);font-weight:400}

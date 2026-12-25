@@ -8,7 +8,8 @@
     <dialog aria-label="Study">
       <article>
         <header><strong>AURA</strong> Study
-          <nav><button data-toggle="files" aria-controls="files" aria-expanded="true">Files</button>
+          <nav><button id="project" aria-haspopup="dialog">Project</button>
+          <button data-toggle="files" aria-controls="files" aria-expanded="true">Files</button>
           <button data-toggle="agents" aria-controls="agents" aria-expanded="true">Agents</button>
           <button id="runs">Research runs</button><button id="papers">Papers</button><button id="close">Close</button></nav>
         </header>
@@ -111,13 +112,14 @@
     editor.readOnly = busy
     get("#run").disabled = busy || dirty() || !revision
     if (busy || dirty()) get("#review-run").hidden = true
+    get("#project").disabled = blocked()
     get("#stop").hidden = !running
     for (const id of ["#args", "#input", "#close", "#papers", "#runs", "#revert", "#refresh"]) get(id).disabled = Boolean(running)
 
     const before = editor.value.slice(0, editor.selectionStart)
     get("#cursor").textContent = "Line " + before.split("\n").length + " · Column " + (before.length - before.lastIndexOf("\n"))
   }
-  async function request(payload, apply, controller) {
+  async function request(payload, apply, controller, fail = text => status(text, true)) {
     const signal = (controller || scope).signal
     const detail = {payload: JSON.stringify(payload), signal}
     try {
@@ -127,9 +129,9 @@
       const result = JSON.parse(await detail.result)
       if (signal.aborted) return
       if (result.error) throw Error(result.error)
-      apply(result)
+      await apply(result)
     } catch (error) {
-      if (!signal.aborted) status(error.message || "Could not read this project.", true)
+      if (!signal.aborted) fail(error.message || "Could not read this project.")
     }
   }
   function folder(path, node) {
@@ -314,7 +316,7 @@
       tab.surface = codeSurface(editor, () => language, true)
       editor.oninput = sync
       editor.onkeyup = editor.onclick = sync
-      editor.onselect = updateRequest
+      editor.onselect = sync
       editor.onkeydown = saveShortcut
     }
     if (tab.scroll) [editor.scrollLeft, editor.scrollTop] = tab.scroll
@@ -338,6 +340,7 @@
         },
         busy(value) {
           for (const id of ["#revert", "#close", "#papers", "#runs"]) get(id).disabled = value
+          get("#project").disabled = value
           updateRequest()
         }
       })
@@ -397,7 +400,19 @@
     tabs.clear()
     notebook = undefined
   }
+  function park() {
+    parked = true
+    dialog.close()
+  }
+  const tools = projectTools(dialog, {
+    request, park, appendDraft,
+    question() {
+      return Promise.all([folder("", get("#tree")), open("question.md")])
+    }
+  })
+  get("#project").onclick = () => { if (!blocked()) return tools.show() }
   function reset() {
+    tools.reset()
     parked = false
     disposeTabs()
     running?.abort()
@@ -461,13 +476,15 @@
       "Check the request in Standard mode before you send it."
   }
   role.onchange = get("#question").oninput = updateRequest
+  function appendDraft(text) {
+    const detail = {session, text, applied:false}
+    window.dispatchEvent(new CustomEvent("aura:draft-review", {detail}))
+    return detail.applied
+  }
   get("#draft-request").onclick = () => {
     if (!active || blocked() || drafts.has(key())) return
-    const detail = {session, text:get("#request").textContent, applied:false}
-    window.dispatchEvent(new CustomEvent("aura:draft-review", {detail}))
-    if (!detail.applied) return status("Chat is unavailable. Copy the request and paste it into chat.", true)
-    parked = true
-    dialog.close()
+    if (!appendDraft(get("#request").textContent)) return status("Chat is unavailable. Copy the request and paste it into chat.", true)
+    park()
   }
   async function copy(selector) {
     const text = get(selector).textContent, owner = scope

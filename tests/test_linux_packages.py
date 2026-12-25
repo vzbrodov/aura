@@ -61,6 +61,12 @@ class LinuxPackages(unittest.TestCase):
                 )
             )
 
+        for name in ("review-period", "check-sources"):
+            result = request(
+                "study.py",
+                {"action": "project", "path": "", "op": "install", "name": name},
+            )
+            self.assertIn(name, [item["name"] for item in result["skills"]])
         image = request("study.py", {"action": "open", "path": "data/stars.fits"})
         self.assertEqual(image["width"], 96)
         self.assertTrue((helpers / "cells.jl").is_file())
