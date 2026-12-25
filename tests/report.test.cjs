@@ -517,8 +517,14 @@ test("Study plots a light curve and edits a script through the owner service", a
   assert.equal(get("#copy-command").disabled, true)
   assert.equal(get("#run").disabled, true)
   await get('[data-path="src/period.jl"]').onclick()
-  assert.notEqual(editor.value, originalScript)
+  assert.notEqual(get("#editor textarea").value, originalScript)
+  get('[data-tab="data/flux.csv"] [role=tab]').click()
+  assert.equal(period.value, "0")
+  assert.match(get("#stats").textContent, /positive period/)
   await get('[data-path="src/period.py"]').onclick()
+  assert.equal(get("#editor textarea"), editor)
+  assert.equal(get("#args").value, "5")
+  assert.match(get("#log").textContent, /period_h/)
   assert.match(editor.value, /# test edit/)
   await get("#save").onclick()
   assert.equal(readFileSync(join(project, "src/period.py"), "utf8"), editor.value)
@@ -549,12 +555,196 @@ test("Study keeps drafts separate and drops a late file after a session switch",
   await get('[data-path="test.py"]').onclick()
   late.resolve({ok:true, value:JSON.stringify({text:"stale",revision:"old"})})
   await old
-  assert.equal(editor.value, "beta")
+  assert.equal(editor.isConnected, false)
+  assert.equal(get("#editor textarea").value, "beta")
   select("alpha")
   await settled()
   await get('[data-path="test.py"]').onclick()
-  assert.equal(editor.value, "alpha edits")
+  assert.equal(get("#editor textarea").value, "alpha edits")
   assert.equal(get("#save").disabled, false)
+})
+
+test("Study restores code, selections and questions, and only discards edits on confirmation", async t => {
+  const files = {"a.py":"import math\n# <img src=x>\nprint(3)\n", "b.jl":"function peak(x)\n  maximum(x)\nend"}
+  let reads = 0
+  const {open, get, window, dialog} = workspace(t, undefined, "study", async (_, payload) => {
+    const {action, path} = JSON.parse(payload)
+    if (action === "open") reads++
+    return {ok:true, value:JSON.stringify(action === "list" ?
+      {entries:Object.keys(files).map(name => ({name}))} : {text:files[path], revision:"r1"})}
+  })
+  open()
+  await settled()
+  await get('[data-path="a.py"]').onclick()
+  const editor = get("#editor textarea")
+  assert.equal(get(".numbers").textContent, "1\n2\n3\n4")
+  assert.equal(get(".ink .keyword").textContent, "import")
+  assert.equal(get(".ink .comment").textContent, "# <img src=x>")
+  assert.equal(get(".ink img"), null)
+  editor.value += "x = 42"
+  editor.dispatchEvent(new window.Event("input"))
+  editor.setSelectionRange(0, 12)
+  get("#question").value = "Why import math?"
+  get("#question").oninput()
+  assert.equal(get("#draft-request").disabled, true)
+  assert.ok(get('[data-tab="a.py"][data-edited]'))
+  await get('[data-path="b.jl"]').onclick()
+  assert.equal(get(".ink .keyword").textContent, "function")
+  assert.equal(get("#question").value, "")
+  assert.equal(get("#draft-request").disabled, false)
+  assert.equal(get("#target").textContent, "b.jl")
+  get('[aria-selected="true"]').dispatchEvent(new window.KeyboardEvent("keydown", {key:"ArrowLeft"}))
+  assert.equal(get("#editor textarea"), editor)
+  assert.equal(editor.selectionEnd, 12)
+  assert.match(get("#request").textContent, /"a.py", line 1\./)
+  assert.match(get("#request").textContent, /Why import math/)
+  assert.match(get(".ink").textContent, /x = 42/)
+  assert.equal(reads, 2)
+  window.confirm = () => false
+  get('[aria-label="Close a.py"]').click()
+  assert.equal(get("#path").textContent, "a.py")
+  window.confirm = () => true
+  get('[aria-label="Close a.py"]').click()
+  assert.equal(get("#path").textContent, "b.jl")
+  assert.equal(dialog.querySelectorAll("[role=tab]").length, 1)
+  get('[aria-label="Close b.jl"]').click()
+  assert.equal(get("#empty").hidden, false)
+  assert.equal(get("#editor").hidden, true)
+  assert.equal(get("#draft-request").disabled, true)
+  await get('[data-path="a.py"]').onclick()
+  assert.equal(get("#editor textarea").value, files["a.py"])
+})
+
+test("A failed reload keeps unsaved text and a later save updates the cached revision", async t => {
+  let failRead = false
+  const revisions = []
+  const {get, open, window} = workspace(t, undefined, "study", async (_, payload) => {
+    const {action, revision} = JSON.parse(payload)
+    if (action === "save") revisions.push(revision)
+    const result = action === "list" ? {entries:[{name:"x.py"},{name:"y.py"}]} :
+      action === "save" ? {revision:"r" + revisions.length} :
+      failRead ? {error:"File is missing."} : {text:"x = 0", revision:"r0"}
+    return {ok:true, value:JSON.stringify(result)}
+  })
+  open()
+  await settled()
+  await get('[data-path="x.py"]').onclick()
+  const editor = get("#editor textarea")
+  editor.value = "x = 1"
+  editor.oninput()
+  window.confirm = () => true
+  failRead = true
+  await get("#revert").onclick()
+  assert.match(get("footer").textContent, /File is missing/)
+  assert.equal(get("#editor textarea").value, "x = 1")
+  assert.equal(get("#save").disabled, false)
+  failRead = false
+  await get("#save").onclick()
+  await get('[data-path="y.py"]').onclick()
+  get('[data-tab="x.py"] [role=tab]').click()
+  assert.equal(get("#save").disabled, true)
+  assert.equal(editor.value, "x = 1")
+  editor.value = "x = 2"
+  editor.oninput()
+  await get("#save").onclick()
+  assert.deepEqual(revisions, ["r0", "r1"])
+})
+
+test("Study appends a review to the matching draft, preserves tabs and never submits", async t => {
+  const {open, get, dialog, window, select} = workspace(t, undefined, "study", async (_, payload) => ({
+    ok:true, value:JSON.stringify(JSON.parse(payload).action === "list" ?
+      {entries:[{name:"test.py"}]} : {text:"one\ntwo\nthree",revision:"r"})
+  }))
+  const hub = readFileSync(join(app, "packages/client/ui-conversation/src/client/input/hub.ts"), "utf8")
+  const listener = readFileSync(join(root, "ui/chat-draft.ts"), "utf8")
+  assert.ok(hub.includes(listener))
+  assert.ok(hub.includes("window.removeEventListener('aura:draft-review', addReview)"))
+  const register = new window.Function("binding", "shell", stripTypeScriptTypes(listener))
+  let ready = false
+  const received = []
+  for (const sessionId of ["beta", "alpha"]) register({sessionId}, {
+    canInsertReferences: () => ready,
+    requestDraftInitialization({prompt, whenDraftExists}) {
+      received.push({sessionId, prompt, whenDraftExists})
+      return "applied"
+    }
+  })
+  open()
+  await settled()
+  await get('[data-path="test.py"]').onclick()
+  const editor = get("#editor textarea")
+  editor.setSelectionRange(1, 8)
+  editor.dispatchEvent(new window.Event("select"))
+  get("#question").value = "Explain the units."
+  get("#question").oninput()
+  assert.equal(get("#target").textContent, "test.py, lines 1–2")
+  get("#draft-request").click()
+  assert.match(get("footer").textContent, /Copy the request/)
+  assert.equal(received.length, 0)
+  assert.equal(dialog.open, true)
+  ready = true
+  get("#draft-request").click()
+  assert.equal(dialog.open, false)
+  assert.equal(received.length, 1)
+  assert.equal(received[0].sessionId, "alpha")
+  assert.equal(received[0].whenDraftExists, "append")
+  assert.match(received[0].prompt, /"test.py", lines 1–2\..*\nExplain the units\./)
+  assert.doesNotMatch(received[0].prompt, /three/)
+  open()
+  assert.equal(get("#editor textarea"), editor)
+  assert.equal(get("#question").value, "Explain the units.")
+  get("#draft-request").click()
+  select("beta")
+  open()
+  await settled()
+  assert.equal(get("[role=tab]"), null)
+  assert.equal(get("#question").value, "")
+})
+
+test("Study resizes and hides panels and shows one view on small screens", async t => {
+  const {get, open, window, dialog} = workspace(t, undefined, "study", async (_, payload) => ({
+    ok:true, value:JSON.stringify(JSON.parse(payload).action === "list" ?
+      {entries:[{name:"x.py"}]} : {text:"pass",revision:"r"})
+  }))
+  let width = 1180
+  Object.defineProperty(get(".layout"), "clientWidth", {get:() => width})
+  open()
+  await settled()
+  const files = get("[data-resize=files]"), agents = get("[data-resize=agents]")
+  const key = (handle, key) => handle.dispatchEvent(new window.KeyboardEvent("keydown", {key}))
+  key(files, "ArrowRight")
+  key(agents, "ArrowLeft")
+  assert.equal(files.getAttribute("aria-valuenow"), "240")
+  assert.equal(agents.getAttribute("aria-valuenow"), "292")
+  key(files, "End")
+  assert.equal(files.getAttribute("aria-valuenow"), "478")
+  files.setPointerCapture = id => assert.equal(id, 7)
+  files.onpointerdown({button:0, pointerId:7, clientX:500})
+  files.onpointermove({pointerId:7, clientX:400})
+  assert.equal(files.getAttribute("aria-valuenow"), "378")
+  files.onlostpointercapture({pointerId:7})
+  assert.equal(get(".layout").hasAttribute("data-sizing"), false)
+  files.ondblclick()
+  assert.equal(files.getAttribute("aria-valuenow"), "224")
+  get("[data-toggle=files]").click()
+  assert.equal(get("#files").hidden, true)
+  assert.equal(files.hidden, true)
+  dialog.close()
+  width = 390
+  open()
+  await settled()
+  assert.equal(get("#files").hidden, false)
+  assert.equal(get("main").hidden, true)
+  await get('[data-path="x.py"]').onclick()
+  assert.equal(get("main").hidden, false)
+  assert.equal(get("#files").hidden, true)
+  get("[data-toggle=agents]").click()
+  assert.equal(get("#agents").hidden, false)
+  assert.equal(get("main").hidden, true)
+  get("[data-toggle=files]").click()
+  assert.equal(get("#agents").hidden, true)
+  get('[data-path="x.py"]').click()
+  assert.equal(get("main").hidden, false)
 })
 
 test("Study keeps small time offsets, skips gaps and preserves zero flux", async t => {
@@ -668,12 +858,22 @@ test("Study runs cells in order, saves results, and restarts without stale varia
   await get("#all").onclick()
   assert.match(get("#cells section:last-child .output")?.textContent ?? get("footer").textContent, /^15$/)
   assert.match(get("#kernel").textContent, /\[2\]/)
+  assert.equal(get("#draft-request").disabled, true)
+  assert.equal(get("#cells section:last-child .ink .call").textContent, "sum")
+  await get('[data-path="question.md"]').onclick()
+  get('[data-tab="light-curve.ipynb"] [role=tab]').click()
+  assert.equal(get("#preview").inert, false)
+  assert.equal(get("#cells section:last-child textarea"), code)
+  await get("#cells section:last-child button").onclick()
+  assert.equal(get("#cells section:last-child .output").textContent, "15")
+  assert.match(get("#kernel").textContent, /\[3\]/)
   await get("#store").onclick()
   assert.equal(get("#store").disabled, true)
   const file = join(project, "light-curve.ipynb")
   const doc = JSON.parse(readFileSync(file, "utf8"))
   assert.equal(doc.cells.length, 4)
-  assert.equal(doc.cells[3].execution_count, 2)
+  assert.equal(doc.cells[3].execution_count, 3)
+  assert.equal(get("#draft-request").disabled, false)
   assert.equal(doc.cells[3].outputs[0].data["text/plain"], "15")
   assert.ok(doc.cells[3].id)
   get("#restart").click()
@@ -687,6 +887,15 @@ test("Study runs cells in order, saves results, and restarts without stale varia
   await task
   assert.equal(get("#interrupt").hidden, true)
   assert.match(get("#kernel").textContent, /Fresh session/)
+  code.value = "x = 42"
+  code.oninput()
+  await get("#cells section:last-child button").onclick()
+  const before = calls
+  get('[data-tab="question.md"] [role=tab]').click()
+  assert.equal(calls, before)
+  get('[aria-label="Close light-curve.ipynb"]').click()
+  assert.equal(calls, before + 1)
+  assert.equal(get("#path").textContent, "question.md")
   dialog.close()
 })
 

@@ -61,6 +61,13 @@ Open the light curve folder in a session in the Linux app or the local
 web app. Select **Study** in the sidebar. The project owner can use this
 panel on a Linux host with Python 3.
 
+Open several files and switch between their tabs. Each tab keeps your
+place in the code, the plot settings or the last run output. Python and
+Julia code has syntax highlighting. Use **Files** and **Agents** to hide
+or show the side panels. Drag a divider or focus it and use the arrow
+keys. Double-click it to reset its width. On a small screen, you see one
+panel at a time.
+
 1. Open `data/flux.csv`. Choose `hour` for X and `flux` for Y. Each point
    shows one observation. AURA skips rows with a missing or invalid value
    on either axis and shows the count below the plot.
@@ -79,17 +86,22 @@ Keep Study open in the same session until the run finishes. Changing
 sessions can stop a run. To run from your terminal instead, select
 **Copy command** and paste it in the project folder.
 
-To ask about the open file, choose a role in **Science agents** and copy
-the request into Standard mode. You can edit it before sending it.
+To ask about a script, save it and select the lines you want to check.
+Choose a role in **Science agents** and add a question. **Draft in chat**
+adds the file path, line numbers and question to your current draft.
+Check it in Standard mode and send it when you are ready. You can also
+use **Copy request**. Open **Study** again to return to your tabs.
 
 For scripts, notes and tables, use UTF-8 files up to 256 KiB. Edit Python, Julia and
 Markdown. CSV and TSV tables are read-only and need a header row. The plot
 accepts up to 10,000 rows and 128 columns. For large values such as Julian
 dates, the axis label shows the starting value to add to the tick marks.
 
-Unsaved edits stay in the current tab for that session. A dot marks each
-edited file. Save before you close the app. If another program changes a
-file, AURA stops the save. Copy your edits before you click **Reload**.
+A dot marks each file with unsaved edits. If you close Study, you can
+open the file again in the same session to get your edits back. Closing
+a file tab lets you discard its edits. Save before you close the app.
+If another program changes a file, AURA stops the save. Copy your edits
+before you click **Reload**.
 
 ### Inspect a FITS image
 
@@ -119,10 +131,12 @@ a name and choose Python or Julia. Opening a notebook does not run code.
    or Cmd+S inside a cell to save the code, notes and results.
    To remove saved results, choose **Clear outputs** and save again.
 
-Each open notebook has its own interpreter. **Restart** clears the variables
-and keeps the output on screen. **Stop and reset** ends a running cell and
-clears the variables. The session also ends when you leave the notebook
-or after 20 minutes of inactivity. Run earlier cells again to restore state.
+Each open notebook has its own interpreter. You can switch tabs and keep
+using the same variables. **Restart** clears the variables and keeps the
+output on screen. **Stop and reset** ends a running cell and clears the
+variables. The interpreter stops when you close or reload the notebook,
+close Study, switch sessions or leave it idle for 20 minutes. Run earlier
+cells again to restore the variables.
 
 Python uses `.venv/bin/python` in the project if available. Otherwise it
 uses the system Python. Julia must be on your PATH and runs with

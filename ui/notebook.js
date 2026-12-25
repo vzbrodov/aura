@@ -148,11 +148,13 @@ function mountNotebook(panel, model, api) {
     const resize = () => { editor.rows = Math.min(22, Math.max(2, editor.value.split("\n").length)) }
     resize()
     const output = add(box, "div")
-    const row = {box, cell, label, index, output, run, editor}
+    const surface = run ? codeSurface(editor, () => language.value) : null
+    const row = {box, cell, label, index, output, run, editor, surface}
     rows.push(row)
     paint(row)
     if (run) run.onclick = () => execute([row])
     editor.oninput = () => {
+      surface?.refresh()
       cell.source = editor.value
       if (run) {
         Object.assign(cell, {output:"", images:[], count:null, clear:true})
@@ -184,6 +186,7 @@ function mountNotebook(panel, model, api) {
   language.onchange = () => {
     reset()
     model.language = language.value
+    for (const row of rows) row.surface?.refresh()
     change()
   }
   get("#clear").onclick = () => {
@@ -202,5 +205,9 @@ function mountNotebook(panel, model, api) {
   get("#restart").onclick = () => { reset(); refresh(); api.status("Variables cleared. Saved output is still visible.") }
   get("#interrupt").onclick = () => { reset(); api.status("Stopped. Run earlier cells again to restore variables.") }
   refresh()
-  return {busy, dispose() { disposed = true; reset() }}
+  return {busy, dispose() {
+    disposed = true
+    for (const row of rows) row.surface?.dispose()
+    reset()
+  }}
 }

@@ -248,6 +248,7 @@ class ScienceProject(unittest.TestCase):
             "packages/api/workspace-files/tsconfig.host.json",
             "packages/experimental/liveshare/src/endpoint-classification.ts",
             client + "ui-primitives/src/client/FishLogo.tsx",
+            client + "ui-conversation/src/client/input/hub.ts",
             sidebar,
             preview,
             hero,

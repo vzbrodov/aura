@@ -278,13 +278,25 @@ def add_research_panel(tree):
         (ROOT / "scripts/science-agents.json").read_text(encoding="utf-8")
     )
     names = {key: role["name"] for key, role in roles.items()}
-    study = (
-        (ROOT / "ui/study-preview.js").read_text(encoding="utf-8")
-        + "\n"
-        + (ROOT / "ui/notebook.js").read_text(encoding="utf-8")
-        + "\n"
-        + (ROOT / "ui/study.js").read_text(encoding="utf-8")
+    hub = client / "ui-conversation/src/client/input/hub.ts"
+    source = hub.read_text(encoding="utf-8")
+    anchor = "      const offs = [\n        actx.on('slash/input-begin-command'"
+    if source.count(anchor) != 1:
+        raise ValueError("Cannot find the chat input for this session.")
+    listener = (ROOT / "ui/chat-draft.ts").read_text(encoding="utf-8")
+    cleanup = (
+        "        () => window.removeEventListener('aura:draft-review', addReview),\n"
     )
+    hub.write_text(
+        source.replace(anchor, listener + anchor.replace("[\n", "[\n" + cleanup)),
+        encoding="utf-8",
+    )
+    study = "\n".join(
+        (ROOT / f"ui/{name}.js").read_text(encoding="utf-8")
+        for name in ("code", "panels", "study-preview", "notebook", "study")
+    )
+    style = (ROOT / "ui/study.css").read_text(encoding="utf-8")
+    study = study.replace("__AURA_STUDY_CSS__", style)
     (tree / "apps/web/aura-study.js").write_text(
         study.replace("__AURA_ROLES__", json.dumps(names)), encoding="utf-8"
     )
