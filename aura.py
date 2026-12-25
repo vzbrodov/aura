@@ -19,13 +19,7 @@ EXAMPLE = ROOT / "examples" / "period"
 
 
 def attach(path):
-    if not path.is_dir():
-        raise ValueError("Choose an existing folder.")
-    store = path / ".aura"
-    store.mkdir(mode=0o700)
-    (store / ".gitignore").write_text("*\n")
-    (store / "runs").mkdir()
-    aura_papers.store(path, [])
+    aura_papers.start_project(path)
     export(path)
 
 

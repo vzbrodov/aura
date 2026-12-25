@@ -240,6 +240,9 @@ class ScienceProject(unittest.TestCase):
             "apps/desktop/src/locale.ts",
             "apps/desktop/renderer/assets/welcome-brand.svg",
             "apps/desktop/resources/icon.svg",
+            "packages/api/workspace-files/src/index.ts",
+            "packages/api/workspace-files/tsconfig.host.json",
+            "packages/experimental/liveshare/src/endpoint-classification.ts",
             client + "ui-primitives/src/client/FishLogo.tsx",
             sidebar,
             preview,
@@ -252,6 +255,13 @@ class ScienceProject(unittest.TestCase):
         self.assertEqual((tree / sidebar).read_text().count("aura:show-runs"), 1)
         self.assertEqual((tree / sidebar).read_text().count("aura:show-papers"), 1)
         self.assertIn("'.aura/papers.json'", (tree / preview).read_text())
+        host = tree / "packages/api/workspace-files/src"
+        config = json.loads((host.parent / "tsconfig.host.json").read_text())
+        self.assertIn("src/aura-papers.ts", config["files"])
+        self.assertIn("async auraPapers(", (host / "index.ts").read_text())
+        self.assertIn("def panel_request(", (host / "aura-papers.ts").read_text())
+        policy = tree / "packages/experimental/liveshare/src/endpoint-classification.ts"
+        self.assertIn("'workspaceFiles/auraPapers': 'owner-only'", policy.read_text())
         self.assertIn("aura-papers.js", (tree / "apps/web/index.html").read_text())
         self.assertIn("'.aura/runs.json'", (tree / preview).read_text())
         self.assertIn(

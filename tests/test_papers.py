@@ -181,3 +181,69 @@ class Papers(unittest.TestCase):
             papers.CatalogRedirect().redirect_request(
                 req, None, 302, "", {}, "https://example.org/"
             )
+
+    def test_panel_keeps_cli_results_and_saves_selected_pdf(self):
+        cli_results = self.study / ".aura/paper-search.json"
+        cli_results.write_text("[]")
+        request = {"action": "search", "source": "ads", "query": "title:stars"}
+        with (
+            patch.dict(os.environ, ADS_API_TOKEN="private-test-value"),
+            patch.object(
+                papers, "fetch", side_effect=[json.dumps(ADS), PDF, json.dumps(ADS)]
+            ) as fetch,
+        ):
+            result = papers.panel_request(self.study, request)
+            self.assertNotIn("private-test-value", json.dumps(result))
+            row = result["results"][0]
+            self.assertFalse(row["saved"])
+            self.assertEqual(papers.library(self.study), [])
+            saved = papers.panel_request(
+                self.study,
+                {
+                    "action": "save",
+                    "id": row["id"],
+                    "pdf": True,
+                    "file": "/not-a-client-option.pdf",
+                    "url": "https://example.org/",
+                },
+            )["saved"]
+            self.assertEqual(
+                fetch.call_args.args[0], "https://arxiv.org/pdf/2401.00123"
+            )
+            self.assertEqual((self.study / saved["pdf"]).read_bytes(), PDF)
+            again = papers.panel_request(self.study, request)["results"][0]
+            self.assertEqual(again["saved"], saved["key"])
+            self.assertTrue(again["pdf"])
+        self.assertEqual(cli_results.read_text(), "[]")
+
+    def test_panel_rejects_stale_selection_and_other_projects(self):
+        other = self.base / "Other"
+        other.mkdir()
+        papers.start_project(other)
+        request = {"action": "search", "source": "crossref", "query": "dust"}
+        with patch.object(papers, "fetch", return_value=json.dumps(CROSSREF)):
+            row = papers.panel_request(self.study, request)["results"][0]
+        selection = {"action": "save", "id": row["id"], "pdf": False}
+        with self.assertRaisesRegex(ValueError, "Search again"):
+            papers.panel_request(other, selection)
+        with patch.object(
+            papers, "fetch", return_value=json.dumps({"message": {"items": []}})
+        ):
+            papers.panel_request(self.study, request)
+        with self.assertRaisesRegex(ValueError, "Search again"):
+            papers.panel_request(self.study, selection)
+        self.assertEqual(papers.library(self.study), [])
+
+    def test_panel_requires_explicit_setup_and_refuses_linked_store(self):
+        empty = self.base / "Plain"
+        empty.mkdir()
+        self.assertTrue(papers.panel_request(empty, {"action": "status"})["needsSetup"])
+        self.assertEqual(list(empty.iterdir()), [])
+        with self.assertRaises(ValueError):
+            papers.panel_request(empty, {"action": "add", "title": "Test"})
+        (empty / ".aura").symlink_to(self.study / ".aura")
+        with self.assertRaises(ValueError):
+            papers.panel_request(empty, {"action": "add", "title": "Test"})
+        with self.assertRaises(FileExistsError):
+            papers.panel_request(empty, {"action": "init"})
+        self.assertEqual(papers.library(self.study), [])

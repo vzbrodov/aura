@@ -5,31 +5,41 @@
   root.innerHTML = `
     <style>
       :host{all:initial;color-scheme:dark;--base:#101c25;--line:#30424e;--ink:#edf4f6;
-        --dim:#aabcc6;--accent:#83decb;font:15px/1.5 system-ui,sans-serif}
+        --dim:#aabcc6;--accent:#83decb;--panel:#1b2d39;font:15px/1.5 system-ui,sans-serif}
       @media(prefers-color-scheme:light){:host{color-scheme:light;--base:#f8fafc;
-        --line:#ccd7df;--ink:#152530;--dim:#536577;--accent:#076858}}
-      *{box-sizing:border-box}
+        --line:#ccd7df;--ink:#152530;--dim:#536577;--accent:#076858;--panel:#e6edf2}}
+      *{box-sizing:border-box}[hidden]{display:none!important}
       dialog{width:min(850px,96vw);max-height:90dvh;background:var(--base);color:var(--ink);
-        border-radius:12px;border:1px solid var(--line);padding:0;overflow-wrap:anywhere}
-      dialog::backdrop{background:#050e17a6}
-      header,main{padding:clamp(16px,4vw,32px)}
-      header,nav,footer{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
-      header{position:sticky;top:0;background:var(--base);border-bottom:1px solid var(--line)}
+        border:1px solid var(--line);border-radius:14px;padding:0;overflow-wrap:anywhere}
+      header,main{padding:clamp(14px,3.5vw,30px)}
+      header,nav,footer,.tabs,.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+      header{position:sticky;top:0;background:var(--base);border-bottom:1px solid var(--line);padding-block:16px}
       nav{margin-left:auto}strong{letter-spacing:.18em;color:var(--accent)}
-      button,input{font:inherit;color:inherit;border:1px solid var(--line);border-radius:7px;
-        background:transparent;padding:8px 12px;max-width:100%}
-      button,summary{cursor:pointer}button:disabled{opacity:.5;cursor:default}
-      button:focus-visible,input:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--accent)}
-      input{width:100%;font-size:16px}h1{font-size:25px;line-height:1.2;margin:0 0 16px}
-      p,summary{color:var(--dim);margin:8px 0;font-size:14px}
-      ul{margin:0;padding:0;list-style:none}li{padding:20px 0;border-top:1px solid var(--line)}
+      dialog::backdrop{background:#050e17a6}
+      button,input,select,textarea{font:inherit;color:var(--ink);border:1px solid var(--line);
+        border-radius:7px;background:var(--base);padding:8px 12px;max-width:100%;min-width:0}
+      button,select{cursor:pointer}button:disabled{opacity:.5;cursor:default}
+      :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+      input,textarea{width:100%;font-size:16px}textarea{resize:vertical;display:block}
+      h1{font-size:24px;line-height:1.25;letter-spacing:-.02em;margin:0 0 16px}
+      .tabs{display:inline-flex;background:var(--panel);border-radius:10px;gap:3px;padding:3px;margin-bottom:18px}
+      .tabs button{font-size:14px;color:var(--dim);background:transparent;border-color:transparent;padding:7px 12px}
+      .tabs [aria-pressed=true]{background:var(--base);color:var(--ink);border-color:var(--line)}
+      .primary{background:var(--accent);color:var(--base);font-weight:600;border-color:var(--accent)}
+      #query{flex:1 1 200px}#manual{display:grid;gap:12px}
+      label{display:block;font-size:13px;color:var(--dim)}label input,label textarea{margin-top:4px}
+      .row label{flex:1 1 180px}.row label:first-child{flex:0 1 105px}
+      #manual button{justify-self:start}p{color:var(--dim);margin:8px 0;font-size:14px}
+      [role=status]{margin:14px 0;min-height:21px}[data-error]{color:var(--ink);border-left:3px solid #c88538;padding-left:10px}
+      ul{margin:0;padding:0;list-style:none}li{padding:18px 0;border-top:1px solid var(--line)}
       h2{font-size:17px;line-height:1.4;margin:0;font-weight:600}
       a{color:inherit;text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--line)}
       footer{font:13px/1.5 ui-monospace,monospace;color:var(--accent)}
-      footer button{padding:5px 9px}code{user-select:all;color:var(--ink)}
+      footer button{font:14px/1.5 system-ui,sans-serif;padding:6px 12px}code{user-select:all;color:var(--ink)}
       @media(hover:hover){button:enabled:hover{border-color:var(--accent)}a:hover{color:var(--accent)}}
-      @media(pointer:coarse){button,footer button,summary{min-height:44px}}
-      @media(max-width:550px){header{position:static}nav{margin-left:0}button{font-size:14px}}
+      @media(pointer:coarse){button,footer button,input,select{min-height:44px}}
+      @media(max-width:550px){header{position:static}nav{margin-left:0}button{font-size:14px}
+        .tabs{display:flex}.tabs button{flex:1;padding-inline:5px}#query{flex-basis:100%;order:-1}select{flex:1}}
     </style>
     <dialog aria-label="Papers">
       <header><strong>AURA</strong> Papers
@@ -38,31 +48,73 @@
       </header>
       <main>
         <h1>Project library</h1>
-        <input type="search" aria-label="Filter saved papers" placeholder="Filter by title, author, year or ID" autofocus>
+        <div class="tabs" role="group" aria-label="Paper tools" hidden>
+          <button data-mode="saved" aria-pressed="true">Saved</button>
+          <button data-mode="search" aria-pressed="false">Find papers</button>
+          <button data-mode="manual" aria-pressed="false">Add manually</button>
+        </div>
+        <input id="filter" type="search" aria-label="Filter saved papers" placeholder="Filter by title, author, year or ID" hidden>
+        <form id="search" hidden>
+          <div class="row">
+            <select id="source" aria-label="Catalog">
+              <option value="arxiv">arXiv</option><option value="ads">NASA ADS</option>
+              <option value="crossref">Crossref</option>
+            </select>
+            <input id="query" type="search" aria-label="Search terms" placeholder="Topic or arXiv ID" maxlength="500" required>
+            <button class="primary">Search</button>
+          </div>
+          <p id="hint"></p>
+        </form>
+        <form id="manual" hidden>
+          <label>Title<input id="title" required maxlength="1000"></label>
+          <label>Authors, one per line<textarea id="authors" rows="3" maxlength="2000" placeholder="Family name, First name"></textarea></label>
+          <div class="row">
+            <label>Year<input id="year" inputmode="numeric" pattern="[0-9]{4}" maxlength="4"></label>
+            <label>DOI<input id="doi" maxlength="500" placeholder="10.…"></label>
+          </div>
+          <button class="primary">Save paper</button>
+        </form>
         <p role="status"></p>
-        <details><summary>How to add a paper</summary>
-          <p>In your project folder, search for a topic in the terminal.</p>
-          <code>aura-run papers . search "stellar rotation"</code>
-          <p>Choose a result by number. For example, save the first paper and its arXiv PDF.</p>
-          <code>aura-run papers . save 1 --pdf</code>
-          <p>Click Refresh to see the paper here.</p>
-        </details>
+        <button id="init" class="primary" hidden>Set up library</button>
         <ul aria-label="Saved papers"></ul>
       </main>
     </dialog>`
   const get = selector => root.querySelector(selector)
-  const dialog = get("dialog"), filter = get("input"), status = get("[role=status]")
-  let records = [], active
+  const dialog = get("dialog"), filter = get("#filter"), status = get("[role=status]")
+  const list = get("ul"), source = get("#source"), query = get("#query")
+  let records = [], results = [], active, mode = "saved", busy = false, searched = false
+
+  function notify(text, error = false) {
+    status.toggleAttribute("data-error", error)
+    status.textContent = text
+  }
+
+  function setBusy(value) {
+    busy = value
+    list.setAttribute("aria-busy", String(value))
+    for (const control of root.querySelectorAll("button:not(#close),form input,select,textarea")) {
+      control.disabled = value
+    }
+    get("#export").disabled = value || !records.length
+  }
+
   function reset() {
     active?.abort()
     records = []
+    results = []
+    searched = false
     filter.value = ""
-    filter.disabled = true
-    get("#export").disabled = true
+    filter.hidden = true
+    get("#init").hidden = true
+    get(".tabs").hidden = true
+    for (const form of root.querySelectorAll("form")) {
+      form.reset()
+      form.hidden = true
+    }
     get("h1").textContent = "Project library"
-    get("ul").replaceChildren()
-    get("details").open = false
-    status.textContent = ""
+    list.replaceChildren()
+    setBusy(false)
+    notify("")
   }
 
   function add(parent, tag, text) {
@@ -72,26 +124,29 @@
     return node
   }
 
-  function render() {
+  function paperRow(row) {
+    const item = add(list, "li", "")
+    const title = add(item, "h2", "")
+    if (/^https:\/\/(doi\.org|arxiv\.org|ui\.adsabs\.harvard\.edu)\//.test(row.url)) {
+      const link = add(title, "a", row.title)
+      link.href = row.url
+      link.target = "_blank"
+      link.rel = "noopener noreferrer"
+    } else title.textContent = row.title
+    const authors = row.authors.slice(0, 3).join(", ") + ((row.authorCount ?? row.authors.length) > 3 ? " et al." : "")
+    add(item, "p", [authors, row.year, row.journal].filter(Boolean).join(" · "))
+    return add(item, "footer", "")
+  }
+
+  function renderSaved() {
     const term = filter.value.trim().toLowerCase()
-    const list = get("ul")
     list.replaceChildren()
     const shown = records.filter(row => [row.title, ...row.authors, row.year, row.journal,
       row.key, row.doi, row.arxiv, row.ads].join(" ").toLowerCase().includes(term))
-    status.textContent = records.length ? shown.length + " of " + records.length + " saved" :
-      "No papers saved in this project yet."
+    notify(records.length ? shown.length + " of " + records.length + " saved" :
+      "No papers saved yet. Search a catalog or add a paper by hand.")
     for (const row of shown) {
-      const item = add(list, "li", "")
-      const title = add(item, "h2", "")
-      if (/^https:\/\/(doi\.org|arxiv\.org|ui\.adsabs\.harvard\.edu)\//.test(row.url)) {
-        const link = add(title, "a", row.title)
-        link.href = row.url
-        link.target = "_blank"
-        link.rel = "noopener noreferrer"
-      } else title.textContent = row.title
-      const authors = row.authors.slice(0, 3).join(", ") + (row.authors.length > 3 ? " et al." : "")
-      add(item, "p", [authors, row.year, row.journal].filter(Boolean).join(" · "))
-      const footer = add(item, "footer", "")
+      const footer = paperRow(row)
       const copy = add(footer, "button", "Copy key")
       add(footer, "code", row.key)
       if (row.pdf) add(footer, "span", row.pdf)
@@ -103,10 +158,127 @@
         } catch {
           message = "Select the key next to the button and copy it."
         }
-        if (item.isConnected) status.textContent = message
+        if (footer.isConnected) notify(message)
       }
     }
   }
+
+  function renderResults() {
+    list.replaceChildren()
+    notify(!searched ? "" : results.length ? results.length + " results" : "No matches. Try another term or catalog.")
+    for (const row of results) {
+      const footer = paperRow(row)
+      if (row.saved) add(footer, "span", "Saved · " + row.saved)
+      else add(footer, "button", "Save").onclick = () => saveResult(row, false)
+      if (row.arxiv && !row.pdf) {
+        add(footer, "button", row.saved ? "Add PDF" : "Save with PDF").onclick = () => saveResult(row, true)
+      }
+      add(footer, "code", row.doi || row.arxiv || row.ads)
+    }
+  }
+
+  function hint() {
+    query.placeholder = {arxiv: "Topic or arXiv ID", ads: "Topic or ADS query", crossref: "Title, author or topic"}[source.value]
+    get("#hint").textContent = "Only " + source.selectedOptions[0].textContent + " receives your search." +
+      (source.value === "ads" ? " Set ADS_API_TOKEN before starting AURA." : "")
+  }
+
+  function switchMode(next) {
+    mode = next
+    for (const tab of root.querySelectorAll("[data-mode]")) {
+      tab.setAttribute("aria-pressed", String(tab.dataset.mode === mode))
+    }
+    filter.hidden = mode !== "saved"
+    get("#search").hidden = mode !== "search"
+    get("#manual").hidden = mode !== "manual"
+    list.setAttribute("aria-label", mode === "search" ? "Search results" : "Saved papers")
+    list.replaceChildren()
+    if (mode === "saved") renderSaved()
+    if (mode === "search") { hint(); renderResults() }
+    if (mode === "manual") notify("Only the title is required. This form works offline.")
+    get({saved: "#filter", search: "#query", manual: "#title"}[mode]).focus()
+  }
+
+  async function call(message, signal) {
+    const request = {signal, payload: JSON.stringify(message)}
+    window.dispatchEvent(new CustomEvent("aura:manage-papers", {detail: request}))
+    if (!request.result) throw Error()
+    const answer = await request.result
+    signal.throwIfAborted()
+    return JSON.parse(answer)
+  }
+
+  async function manage(message, progress, done) {
+    if (busy || !dialog.open) return
+    const { signal } = active
+    setBusy(true)
+    notify(progress)
+    try {
+      const data = await call(message, signal)
+      if (signal.aborted) return
+      if (data.error) notify(data.error, true)
+      else done(data)
+    } catch {
+      if (!signal.aborted) notify("Could not reach the paper service. Check your session and try again.", true)
+    } finally {
+      if (!signal.aborted) setBusy(false)
+    }
+  }
+
+  function remember(saved) {
+    records = [saved, ...records.filter(row => row.key !== saved.key)]
+    filter.value = ""
+    get("[data-mode=saved]").textContent = "Saved (" + records.length + ")"
+  }
+
+  function saveResult(row, pdf) {
+    return manage({action: "save", id: row.id, pdf}, pdf ? "Saving the paper and PDF…" : "Saving the paper…", data => {
+      remember(data.saved)
+      row.saved = data.saved.key
+      row.pdf = Boolean(data.saved.pdf)
+      renderResults()
+      notify("Saved " + row.saved + (row.pdf ? " with PDF." : "."))
+    })
+  }
+
+  get("#search").onsubmit = event => {
+    event.preventDefault()
+    if (busy || !query.value.trim()) return
+    results = []
+    searched = false
+    list.replaceChildren()
+    return manage({action: "search", source: source.value, query: query.value.trim()}, "Searching…", data => {
+      results = data.results
+      searched = true
+      renderResults()
+    })
+  }
+  source.onchange = () => { results = []; searched = false; hint(); renderResults() }
+  get("#manual").onsubmit = event => {
+    event.preventDefault()
+    const fields = {action: "add"}
+    for (const id of ["title", "authors", "year", "doi"]) fields[id] = get("#" + id).value.trim()
+    return manage(fields, "Saving the paper…", data => {
+      remember(data.saved)
+      get("#manual").reset()
+      switchMode("saved")
+      notify("Saved " + data.saved.key + ".")
+    })
+  }
+
+  function showLibrary(project, rows) {
+    records = rows
+    get("h1").textContent = project
+    get("#init").hidden = true
+    get(".tabs").hidden = false
+    get("[data-mode=saved]").textContent = "Saved (" + records.length + ")"
+    switchMode("saved")
+  }
+
+  get("#init").onclick = () => manage({action: "init"}, "Setting up the library…", data => {
+    showLibrary(data.project, [])
+    switchMode("search")
+  })
 
   async function refresh() {
     reset()
@@ -114,10 +286,11 @@
     const request = {signal: active.signal}
     window.dispatchEvent(new CustomEvent("aura:read-papers", {detail: request}))
     if (!request.result) {
-      status.textContent = "Open a session in your project folder to see its papers."
+      notify("Open a session in your project folder to see its papers.")
       return
     }
-    status.textContent = "Reading papers…"
+    setBusy(true)
+    notify("Reading papers…")
     try {
       const text = await request.result
       if (request.signal.aborted) return
@@ -125,18 +298,23 @@
       if (data?.schema !== "aura.papers.v1" || typeof data.project !== "string" ||
           !Array.isArray(data.papers) || !data.papers.every(row => row && Array.isArray(row.authors) &&
           ["title","key","bibtex","url"].every(field => typeof row[field] === "string"))) throw Error()
-      records = data.papers
-      get("h1").textContent = data.project
-      get("details").open = !records.length
-      get("#export").disabled = !records.length
-      filter.disabled = false
-      render()
-      filter.focus()
+      showLibrary(data.project, data.papers)
     } catch {
       if (request.signal.aborted) return
-      reset()
-      status.textContent = "Could not read .aura/papers.json. Check the folder or save your first paper."
-      get("details").open = true
+      try {
+        const state = await call({action: "status"}, request.signal)
+        if (request.signal.aborted) return
+        if (state.error) notify(state.error, true)
+        else if (state.needsSetup) {
+          get("h1").textContent = state.project
+          notify("AURA will create a hidden .aura folder here for your papers and run history.")
+          get("#init").hidden = false
+        } else showLibrary(state.project, state.papers)
+      } catch {
+        if (!request.signal.aborted) notify("Could not read .aura/papers.json. Check the project folder.", true)
+      }
+    } finally {
+      if (!request.signal.aborted) setBusy(false)
     }
   }
 
@@ -148,7 +326,8 @@
     link.click()
     setTimeout(() => URL.revokeObjectURL(link.href), 30000)
   }
-  filter.oninput = render
+  for (const tab of root.querySelectorAll("[data-mode]")) tab.onclick = () => switchMode(tab.dataset.mode)
+  filter.oninput = renderSaved
   get("#refresh").onclick = refresh
   get("#close").onclick = () => dialog.close()
   dialog.addEventListener("close", () => { if (!dialog.open) reset() })

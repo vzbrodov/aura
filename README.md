@@ -76,8 +76,30 @@ Install the packages your script needs first.
 
 ## Find papers
 
-In a project folder, try a search in the terminal. The default source is
-arXiv. You can use a topic or an arXiv ID.
+In the Linux app or local web app, open a session in your study folder and
+select **Papers**. If this is your first visit, click **Set up library**.
+AURA creates a hidden `.aura` folder for your reading list and run history.
+
+1. Select **Find papers** and choose arXiv, NASA ADS or Crossref.
+2. Enter a topic such as `stellar rotation` and click **Search**.
+3. Check the title and authors. Click **Save** for the citation or
+   **Save with PDF** for an arXiv copy when available.
+
+Only the catalog you choose receives the query. NASA ADS needs a token
+from your [ADS account](https://ui.adsabs.harvard.edu/user/settings/token).
+Set `ADS_API_TOKEN` in the app's environment before you start AURA.
+
+Use **Add manually** to enter a paper offline. In **Saved**, filter by
+title, author, year or ID. **Copy key** copies a key for LaTeX.
+**Export BibTeX** downloads the full reading list, even with a filter on.
+Click **Refresh** to see changes made in another window or the terminal.
+
+The project owner can search and save papers. The app uses
+`/usr/bin/python3` on the Linux computer that hosts the workspace.
+
+### Use the terminal
+
+In a project folder, try a topic or an arXiv ID.
 
 ```sh
 aura-run papers . search "stellar rotation"
@@ -89,16 +111,14 @@ Leave out `--pdf` to save just the citation. Check the title and authors
 before you cite a result.
 
 For journal articles, try Crossref. For astronomy, you can also use NASA ADS.
-Set `ADS_API_TOKEN` in your environment with a token from your
-[ADS account](https://ui.adsabs.harvard.edu/user/settings/token).
 
 ```sh
 aura-run papers . search "stellar rotation" --source crossref
 aura-run papers . search 'title:"stellar rotation"' --source ads
 ```
 
-Only the source you choose receives your search. Each search replaces the
-numbered results. Saved papers stay in `.aura/papers.json`. If two records
+Each terminal search replaces the numbered results. The app keeps its
+own search results. Saved papers stay in `.aura/papers.json`. If two records
 share a DOI, arXiv ID or ADS bibcode, AURA keeps one citation key.
 
 You can also add a paper offline. Replace the example details and file name
@@ -115,9 +135,6 @@ The middle command lists the keys. To add a PDF later, use
 arXiv if the record has an arXiv ID. PDFs up to 64 MiB go in `papers/`.
 Check that folder before you share a project.
 
-In the app, select **Papers** and click **Refresh** after saving a paper.
-Filter the list by title, author, year or ID. **Copy key** copies a key for
-LaTeX. **Export BibTeX** downloads all saved entries, even with a filter on.
 From a source checkout, use `python3 aura.py` in place of `aura-run`.
 
 ## Read a run

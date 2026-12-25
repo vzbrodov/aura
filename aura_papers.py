@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 import re
+import sys
 import time
 import unicodedata
 import uuid
@@ -245,7 +246,7 @@ def citation_key(item):
     stem = (
         re.sub("[^a-zA-Z]", "", unicodedata.normalize("NFKD", surname))[:24] or "Paper"
     )
-    digest = hashlib.sha256(json.dumps(item, sort_keys=True).encode()).hexdigest()
+    digest = result_id(item)
     return stem + item["year"] + "_" + digest[:8]
 
 
@@ -350,6 +351,19 @@ def store(project, rows):
     )
 
 
+def start_project(project):
+    """Create the shared indexes without touching existing project files."""
+    if not project.is_dir():
+        raise ValueError("Choose an existing folder.")
+    root = project / ".aura"
+    root.mkdir(mode=0o700)
+    (root / ".gitignore").write_text("*\n")
+    (root / "runs").mkdir()
+    store(project, [])
+    index = {"schema": "aura.runs.v1", "project": project.name, "runs": []}
+    write_atomic(root / "runs.json", json.dumps(index))
+
+
 def attach_pdf(project, row, file=None):
     folder = project / "papers"
     if folder.is_symlink():
@@ -371,13 +385,13 @@ def attach_pdf(project, row, file=None):
         or b"%%EOF" not in data[-4096:]
     ):
         raise ValueError("Choose a complete PDF up to 64 MiB.")
-    with target.open("xb") as stream:
-        try:
-            stream.write(data)
-            stream.flush()
-        except OSError:
-            target.unlink(missing_ok=True)
-            raise
+    # Cancellation must not leave a partial PDF under its final name.
+    temp = folder / f".{uuid.uuid4().hex}.tmp"
+    try:
+        temp.write_bytes(data)
+        os.link(temp, target)
+    finally:
+        temp.unlink(missing_ok=True)
     row["pdf"] = target.relative_to(project).as_posix()
 
 
@@ -445,9 +459,9 @@ def lock(folder):
         os.close(fd)
 
 
-def catalog_results(opt):
-    if opt.source != "arxiv":
-        return search(opt.source, opt.query, opt.limit)
+def catalog_results(source, query, limit):
+    if source != "arxiv":
+        return search(source, query, limit)
     cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "aura"
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
     stamp = cache / "last-arxiv-search"
@@ -459,7 +473,7 @@ def catalog_results(opt):
         ):
             raise ValueError("Wait three seconds between arXiv searches.")
         write_atomic(stamp, "")
-        return search(opt.source, opt.query, opt.limit)
+        return search(source, query, limit)
 
 
 def run(project, opt):
@@ -471,7 +485,7 @@ def run_locked(project, opt):
     cache = project / ".aura/paper-search.json"
     if opt.operation == "search":
         cache.unlink(missing_ok=True)
-        results = catalog_results(opt)
+        results = catalog_results(opt.source, opt.query, opt.limit)
         write_atomic(cache, json.dumps(results))
         for n, row in enumerate(results, 1):
             print(
@@ -511,3 +525,113 @@ def run_locked(project, opt):
             )
         return
     print(row["key"], row["title"], row.get("pdf", ""))
+
+
+def result_id(item):
+    return hashlib.sha256(json.dumps(item, sort_keys=True).encode()).hexdigest()
+
+
+def panel_request(project, message):
+    """Handle an owner request in the session root chosen by the app."""
+    root = project / ".aura"
+    runs = root / "runs"
+    if not isinstance(message, dict):
+        raise TypeError("Invalid paper request.")
+    operation = message.get("action")
+    if operation == "init":
+        start_project(project)
+        return {"project": project.name}
+    if operation == "status" and not root.exists() and not root.is_symlink():
+        return {"project": project.name, "needsSetup": True}
+    if not runs.is_dir() or runs.resolve() != runs:
+        raise ValueError("Check the .aura folder in this project.")
+    if operation == "status":
+        return {"project": project.name, "papers": library(project)}
+    cache = root / "catalog-results.json"
+    if operation == "search":
+        source, query = message.get("source"), message.get("query")
+        if not isinstance(query, str) or not isinstance(source, str):
+            raise ValueError("Enter a search term and choose a catalog.")
+        items = catalog_results(source, query, 10)
+        # A search must not hold the project lock while waiting on the network.
+        with lock(root):
+            saved = library(project)
+            write_atomic(cache, json.dumps(items))
+        results = []
+        for item in items:
+            ids = identifiers(item)
+            match = next((r for r in saved if ids & identifiers(r)), None)
+            results.append(
+                {
+                    "id": result_id(item),
+                    "title": item["title"],
+                    "authors": item["authors"][:3],
+                    "authorCount": len(item["authors"]),
+                    "year": item["year"],
+                    "journal": item["journal"],
+                    "url": link(item),
+                    "doi": item["doi"],
+                    "arxiv": item["arxiv"],
+                    "ads": item["ads"],
+                    "saved": match["key"] if match else "",
+                    "pdf": bool(match and match.get("pdf")),
+                }
+            )
+        return {"results": results}
+
+    with lock(root):
+        if operation == "add":
+            values = [
+                message.get(key, "") for key in ("title", "authors", "year", "doi")
+            ]
+            if not all(isinstance(value, str) for value in values):
+                raise ValueError("Check the paper details.")
+            title, names, year, doi = values
+            item = paper(title, names.splitlines(), year, doi=doi)
+            return {"saved": save(project, item)}
+        if operation != "save" or type(message.get("pdf")) is not bool:
+            raise ValueError("Invalid paper request.")
+        # The renderer names a result, never a file path or a download URL.
+        if (
+            cache.is_file()
+            and not cache.is_symlink()
+            and cache.stat().st_size <= 32 * 1024 * 1024
+        ):
+            items = json.loads(cache.read_text(encoding="utf-8"))
+            if isinstance(items, list):
+                for data in items:
+                    if result_id(data) == message.get("id"):
+                        return {
+                            "saved": save(
+                                project, paper(**data), download=message["pdf"]
+                            )
+                        }
+        raise ValueError("These results have changed. Search again to save this paper.")
+
+
+def panel_main():
+    try:
+        payload = sys.stdin.buffer.read(16385)
+        if len(payload) > 16384:
+            raise ValueError("Shorten the paper details and try again.")
+        answer = panel_request(Path.cwd(), json.loads(payload))
+    except (
+        TypeError,
+        KeyError,
+        AttributeError,
+        RecursionError,
+        json.JSONDecodeError,
+        UnicodeError,
+    ):
+        answer = {"error": "Could not read the paper details. Try again."}
+    except ValueError as exc:
+        answer = {"error": str(exc)}
+    except OSError:
+        answer = {
+            "error": "Could not update the library. Check the project folder and its permissions."
+        }
+    print(json.dumps(answer, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    panel_main()

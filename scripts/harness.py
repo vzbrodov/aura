@@ -118,7 +118,40 @@ def brand_apps(tree):
                 path.write_text(updated, encoding="utf-8")
 
 
+def add_paper_service(tree):
+    source = tree / "packages/api/workspace-files/src"
+    service = source / "index.ts"
+    policy = tree / "packages/experimental/liveshare/src/endpoint-classification.ts"
+    code = service.read_text(encoding="utf-8")
+    rules = policy.read_text(encoding="utf-8")
+    anchor = "export class WorkspaceFiles extends TypertRemoteService {"
+    rule = "  'workspaceFiles/changes': 'owner-only',"
+    if code.count(anchor) != 1 or rules.count(rule) != 1:
+        raise ValueError("Cannot locate the workspace service or its access rules.")
+    scripts = ROOT / "scripts"
+    method = (scripts / "papers-method.ts").read_text(encoding="utf-8")
+    host = (scripts / "papers-host.ts").read_text(encoding="utf-8")
+    program = (ROOT / "aura_papers.py").read_text(encoding="utf-8")
+    config = source.parent / "tsconfig.host.json"
+    settings = json.loads(config.read_text(encoding="utf-8"))
+    settings["files"].append("src/aura-papers.ts")
+    config.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    (source / "aura-papers.ts").write_text(
+        host.replace("__AURA_PAPERS_PROGRAM__", json.dumps(program)), encoding="utf-8"
+    )
+    service.write_text(
+        "import { runAuraPapers } from './aura-papers.ts'\n"
+        + code.replace(anchor, anchor + "\n" + method),
+        encoding="utf-8",
+    )
+    policy.write_text(
+        rules.replace(rule, "  'workspaceFiles/auraPapers': 'owner-only',\n" + rule),
+        encoding="utf-8",
+    )
+
+
 def add_research_panel(tree):
+    add_paper_service(tree)
     client = tree / "packages/client"
     preview = client / "ui-sidebar-documentpreview/src/client/index.ts"
     source = preview.read_text(encoding="utf-8")

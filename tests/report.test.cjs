@@ -65,7 +65,7 @@ test("the sidebar works without a workspace", t => {
   assert.equal(dialog.open, false)
 })
 
-function workspace(t, readBytes, module = "research") {
+function workspace(t, readBytes, module = "research", auraPapers) {
   const panel = shell(t, module)
   const { window } = panel
   window.TextDecoder = TextDecoder
@@ -80,7 +80,7 @@ function workspace(t, readBytes, module = "research") {
   const ctx = {
     effect(fn) { dispose = fn() },
     uiSession: {adapter: {current}},
-    remote: {workspaceFiles: {readBytes}}
+    remote: {workspaceFiles: {readBytes, auraPapers}}
   }
   const register = new window.Function("ctx", stripTypeScriptTypes(reader))
   register(ctx)
@@ -226,4 +226,128 @@ test("Papers reads the CLI library, filters it and exports both citations", asyn
   assert.equal(get("ul").children.length, 0)
   assert.equal(get("#export").disabled, true)
   assert.match(get("[role=status]").textContent, /Could not read/)
+})
+
+function paperService(project, kind = "owner") {
+  const api = join(app, "packages/api/workspace-files/src")
+  const method = readFileSync(join(root, "scripts/papers-method.ts"), "utf8")
+  assert.ok(readFileSync(join(api, "index.ts"), "utf8").includes(method))
+  const code = stripTypeScriptTypes("class Service {\n" + method.replace("@Remote", "") + "}\n")
+  const { runAuraPapers } = require(join(api, "aura-papers.ts"))
+  const Service = new Function("runAuraPapers", "RemoteError", code + "return Service")(runAuraPapers, Error)
+  const service = new Service()
+  service.ctx = {
+    invocation: {peer: {principal: {kind}}},
+    fs: {resolve: async path => path, processPath: path => path, processPathFromHostPath: path => path}
+  }
+  return async (id, payload, signal) => {
+    assert.equal(id, "alpha")
+    const value = await service.auraPapers({workspaceRoot: project}, payload, signal)
+    return {ok: true, value}
+  }
+}
+
+test("the Papers form saves through the generated host using the session folder", async t => {
+  const project = mkdtempSync(join(tmpdir(), "aura paper service "))
+  t.after(() => rmSync(project, { recursive: true, force: true }))
+  execFileSync("python3", [join(root, "aura.py"), "attach", project], {stdio: "ignore"})
+  const read = async (id, path) => ({ok: true, value: {eof: true, data: readFileSync(join(project, path))}})
+  const { open, get } = workspace(t, read, "papers", paperService(project))
+  open()
+  await settled()
+  get("[data-mode=manual]").click()
+  get("#title").value = "Спектры & stars"
+  get("#authors").value = "Hill, Ada\nNg, Sam"
+  get("#year").value = "2025"
+  get("#doi").value = "10.1234/stars"
+  await get("#manual").onsubmit({preventDefault() {}})
+  assert.match(get("[role=status]").textContent, /Saved Hill2025_/)
+  assert.equal(get("h2").textContent, "Спектры & stars")
+  const library = JSON.parse(readFileSync(join(project, ".aura/papers.json"), "utf8"))
+  assert.equal(library.papers.length, 1)
+  assert.match(library.papers[0].bibtex, /Hill, Ada and Ng, Sam/)
+  const signal = new AbortController().signal
+  await assert.rejects(paperService(project, "viewer")("alpha", "{}", signal), /forbidden/)
+  const invalid = await paperService(project)("alpha", JSON.stringify({action: "add", title: "Paper", year: "bad"}), signal)
+  assert.match(JSON.parse(invalid.value).error, /four digits/)
+})
+
+test("catalog search retries after an error and saves the selected PDF by result ID", async t => {
+  const commands = []
+  const read = async () => ({ok: true, value: {eof: true, data: Buffer.from(JSON.stringify({
+    schema: "aura.papers.v1", project: "Star", papers: []
+  }))}})
+  const row = {title: "Dust <b>test</b>", authors: ["Ray"], arxiv: "2401.01234", id: "chosen", year: "2024"}
+  const {open, get, window} = workspace(t, read, "papers", async (id, payload) => {
+    const command = JSON.parse(payload)
+    commands.push(command)
+    const answer = commands.length === 1 ? {error: "Try later."} :
+      command.action === "search" ? {results: [row]} :
+        {saved: {...row, key: "Ray2024", pdf: "papers/Ray2024.pdf", bibtex: "entry"}}
+    return {ok: true, value: JSON.stringify(answer)}
+  })
+  open()
+  await settled()
+  get("[data-mode=search]").click()
+  get("#source").value = "ads"
+  get("#source").dispatchEvent(new window.Event("change"))
+  get("#query").value = ' title:"rotation" '
+  const submit = () => get("#search").onsubmit({preventDefault() {}})
+  await submit()
+  assert.deepEqual(commands[0], {action: "search", source: "ads", query: 'title:"rotation"'})
+  assert.equal(get("[role=status]").textContent, "Try later.")
+  assert.equal(get("#search button").disabled, false)
+  await submit()
+  assert.equal(get("h2 b"), null)
+  assert.equal(get("h2").textContent, row.title)
+  await get("footer button:nth-child(2)").onclick()
+  assert.deepEqual(commands[2], {action: "save", id: "chosen", pdf: true})
+  assert.match(get("footer").textContent, /Saved · Ray2024/)
+  get("[data-mode=saved]").click()
+  assert.match(get("ul").textContent, /papers\/Ray2024.pdf/)
+  assert.equal(get("#export").disabled, false)
+})
+
+test("late searches never populate another session", async t => {
+  const delayed = Promise.withResolvers()
+  let first
+  const read = async id => ({ok: true, value: {eof: true, data: Buffer.from(JSON.stringify({
+    schema: "aura.papers.v1", project: id, papers: []
+  }))}})
+  const {open, get, select} = workspace(t, read, "papers", (id, payload, signal) => {
+    first = signal
+    return delayed.promise
+  })
+  open()
+  await settled()
+  get("[data-mode=search]").click()
+  get("#query").value = "private term"
+  const request = get("#search").onsubmit({preventDefault() {}})
+  select("beta")
+  assert.equal(first.aborted, true)
+  delayed.resolve({ok:true, value: JSON.stringify({results: [{title: "Earlier", authors: []}]})})
+  await request
+  await settled()
+  assert.equal(get("h1").textContent, "beta")
+  assert.equal(get("#query").value, "")
+  assert.equal(get("li"), null)
+  assert.equal(get("#search").hidden, true)
+})
+
+test("a plain workspace only gets a library after the user chooses Set up library", async t => {
+  const project = mkdtempSync(join(tmpdir(), "aura-setup-"))
+  t.after(() => rmSync(project, { recursive: true, force: true }))
+  const {open, get} = workspace(t, async () => ({ok:false}), "papers", paperService(project))
+  open()
+  for (let i = 0; i < 150 && get("#init").hidden; i++) {
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  assert.equal(get("#init").hidden, false)
+  assert.deepEqual(readdirSync(project), [])
+  await get("#init").onclick()
+  assert.equal(get("#search").hidden, false)
+  for (const name of ["runs", "papers"]) {
+    const data = JSON.parse(readFileSync(join(project, ".aura", name + ".json"), "utf8"))
+    assert.deepEqual(data[name], [])
+  }
 })
