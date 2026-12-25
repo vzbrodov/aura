@@ -1,11 +1,12 @@
 import base64
 import json
-import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+import aura
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
@@ -101,12 +102,21 @@ class NotebookTests(unittest.TestCase):
         self.assertIn("ZeroDivisionError", rows[2][3])
         self.assertEqual(rows[3][2], "8")
 
-    @unittest.skipUnless(shutil.which("julia"), "Julia is not installed")
+    @unittest.skipUnless(aura.julia_executable(), "Julia is not installed")
     def test_julia_state_and_exceptions(self):
         rows = self.execute(
-            ["julia", "--startup-file=no", "--project=.", SCRIPTS / "cells.jl"],
-            ["x = 3", "println(x)\nx ^ 2", 'error("test")', "x + 5"],
+            [*aura.runtime(self.project, ".jl"), SCRIPTS / "cells.jl"],
+            [
+                "x = 3",
+                "println(x)\nx ^ 2",
+                'error("test")',
+                "x + 5",
+                "readline()",
+                "x + 7",
+            ],
         )
         self.assertEqual(rows[1], ["3\n", "", "9", ""])
         self.assertIn("test", rows[2][3])
         self.assertEqual(rows[3][2], "8")
+        self.assertEqual(rows[4][2], '""')
+        self.assertEqual(rows[5][2], "10")

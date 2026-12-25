@@ -86,6 +86,13 @@ def checksum(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def julia_executable():
+    # Desktop launchers may not read the user's shell configuration.
+    return shutil.which("julia") or shutil.which(
+        str(Path.home() / ".juliaup/bin/julia")
+    )
+
+
 def runtime(project, suffix):
     if suffix == ".py":
         python = (
@@ -95,9 +102,9 @@ def runtime(project, suffix):
         )
         return [str(python) if python.is_file() else sys.executable]
     if suffix == ".jl":
-        julia = shutil.which("julia")
+        julia = julia_executable()
         if not julia:
-            raise ValueError("Install Julia and put julia on your PATH.")
+            raise ValueError("Install Julia with Juliaup or put julia on your PATH.")
         return [julia, "--startup-file=no", "--project=."]
     raise ValueError("Choose a .py or .jl script.")
 

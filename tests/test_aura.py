@@ -165,7 +165,14 @@ class ScienceProject(unittest.TestCase):
         ):
             aura.runtime(self.project, ".jl")
 
-    @unittest.skipUnless(shutil.which("julia"), "Julia is not installed")
+    def test_juliaup_from_desktop(self):
+        launcher = self.project / ".juliaup/bin/julia"
+        launcher.parent.mkdir(parents=True)
+        launcher.touch(mode=0o755)
+        with patch.dict("os.environ", HOME=str(self.project), PATH="/nonexistent"):
+            self.assertEqual(aura.julia_executable(), str(launcher))
+
+    @unittest.skipUnless(aura.julia_executable(), "Julia is not installed")
     def test_julia_matches_python(self):
         for period in ("4", "6"):
             jl, code = self.sample(period, "jl")

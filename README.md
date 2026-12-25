@@ -6,8 +6,8 @@ plot data, compare runs and keep a reading list for each project.
 You can run a Python or Julia script in your project folder and compare two
 runs in a browser. The report works offline. You do not need an AI account.
 
-The desktop and web apps are experimental. We have tested the Python example and the report.
-We still need to test the full apps and the Julia example.
+The desktop and web apps are experimental. We have tested the report and
+checked that the Python and Julia examples give the same results.
 
 ## Download for Linux
 
@@ -46,7 +46,7 @@ You can change the period and run the test again.
 python3 aura.py run projects/light-curve --input data/flux.csv src/period.py 5
 ```
 
-If you have Julia on your PATH, try the same calculation in Julia.
+If you have Julia installed, try the same calculation in Julia.
 
 ```sh
 python3 aura.py run projects/light-curve --input data/flux.csv src/period.jl 5
@@ -161,8 +161,9 @@ close Study, switch sessions or leave it idle for 20 minutes. Run earlier
 cells again to restore the variables.
 
 Python uses `.venv/bin/python` in the project if available. Otherwise it
-uses the system Python. Julia must be on your PATH and runs with
-`--project=.`. Both start in the project folder. Study runs ordinary
+uses the system Python. For Julia, AURA looks on your PATH first, then
+checks `~/.juliaup/bin/julia`. Julia runs with `--project=.`.
+Both start in the project folder. Study runs ordinary
 Python or Julia code. It does not use a Jupyter server, IPython commands
 such as `%time`, or interactive widgets.
 
@@ -406,7 +407,10 @@ artifact, for example `ghcr.io/vzbrodov/aura-linux:v0.1.0`.
 python3 -m unittest discover -s tests -v
 ```
 
-The Julia test runs when Julia is on your PATH.
+The Julia tests check the example and notebook cells. To run them, install
+[Juliaup](https://github.com/JuliaLang/juliaup) with Julia 1.12, the version
+used in CI. You can run just these checks with
+`python3 -m unittest discover -s tests -k test_julia -v`.
 
 ## License and credits
 

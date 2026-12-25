@@ -918,6 +918,30 @@ test("notebook processes isolate two tabs, refuse unconfirmed code and stop on r
   assert.match((await send(a, "x", {previous:2})).error, /closed/)
 })
 
+test("Julia notebook reads one request at a time and keeps state after an error", async t => {
+  const julia = execFileSync("python3", ["-c", "import aura; print(aura.julia_executable() or '')"],
+    {cwd:root, encoding:"utf8", stdio:["ignore","pipe","inherit"]}).trim()
+  if (!julia) return t.skip("Julia is not installed")
+  const project = mkdtempSync(join(tmpdir(), "aura-julia-"))
+  const evaluate = projectService(project, "owner", "auraCell")
+  const tab = crypto.randomUUID()
+  const send = async (source, previous, action = "execute") => JSON.parse((await evaluate("alpha", JSON.stringify({
+    tab, path:"curve.ipynb", action, language:"julia", previous, confirmed:true, source
+  }), AbortSignal.timeout(90000))).value)
+  t.after(async () => {
+    await send("", 0, "reset")
+    rmSync(project, {recursive:true, force:true})
+  })
+  const first = await send("period = 4", 0)
+  assert.equal(first.value, "4", first.error || first.problem)
+  assert.equal((await send("readline()", 1)).value, '""')
+  assert.match((await send('error("bad sample")', 2)).problem, /bad sample/)
+  const last = await send("println(period); 3 * period", 3)
+  assert.equal(last.stdout, "4\n")
+  assert.equal(last.value, "12")
+  assert.equal(last.count, 4)
+})
+
 test("New notebook saves a draft and Run all stops at an error", async t => {
   const project = mkdtempSync(join(tmpdir(), "aura-new-book-"))
   t.after(() => rmSync(project, {recursive:true, force:true}))

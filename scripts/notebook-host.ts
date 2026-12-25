@@ -24,6 +24,10 @@ function dispose(key: string, state: Interpreter, reason: string): void {
 
 function interpreter(key: string, language: string, cwd: string, root: string, env: NodeJS.ProcessEnv): Interpreter {
   const julia = language === 'julia'
+  if (julia && env.HOME && isAbsolute(env.HOME)) {
+    // Prefer the user's PATH. App menus may omit Juliaup's default directory.
+    env.PATH = (env.PATH || '/usr/bin:/bin') + ':' + join(env.HOME, '.juliaup/bin')
+  }
   const local = join(cwd, '.venv/bin/python')
   const executable = julia ? 'julia' : existsSync(local) ? local : '/usr/bin/python3'
   const args = julia ? ['--startup-file=no', '--project=.', join(root, 'scripts/cells.jl')]
@@ -33,7 +37,7 @@ function interpreter(key: string, language: string, cwd: string, root: string, e
   interpreters.set(key, state)
   let frame = ''
   const broken = () => dispose(key, state, julia
-    ? 'Julia stopped. Check that Julia is installed and on PATH.'
+    ? 'Julia stopped. Check your Juliaup installation or PATH.'
     : 'Python stopped. Check the project environment and restart the notebook.')
   child.once('error', broken)
   child.once('exit', broken)

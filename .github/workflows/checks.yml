@@ -55,6 +55,9 @@ jobs:
         run: python3 scripts/harness.py prepare
       - name: Install locked packages
         run: python3 scripts/harness.py install
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.12'
       - name: Check the report and the sidebar
         run: node tests/report.test.cjs
       - name: Compile the apps without starting a server
