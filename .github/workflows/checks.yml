@@ -1,0 +1,65 @@
+name: AURA checks
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md', 'LICENSE']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aura-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  science:
+    name: Compare Python and Julia results
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.12'
+      - name: Check both runtimes and the app source
+        run: |
+          julia --version
+          test -f vendor/harness/apps/web/index.html
+          python3 -m unittest discover -s tests -v
+
+  app:
+    name: Build the web and desktop apps on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      DSH_GATE_CONCURRENCY: '1'
+      DSH_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '^24.22.3'
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          package_json_file: vendor/harness/package.json
+      - name: Prepare a clean copy of AURA
+        run: python3 scripts/harness.py prepare
+      - name: Install locked packages
+        run: python3 scripts/harness.py install
+      - name: Check the report and the sidebar
+        run: node tests/report.test.cjs
+      - name: Compile the apps without starting a server
+        run: |
+          python3 scripts/harness.py build
+          test -s build/harness/apps/web/dist/index.html
+          test -s build/harness/apps/desktop/lib/main.js
+          grep -Fq 'AURA' build/harness/apps/web/dist/index.html

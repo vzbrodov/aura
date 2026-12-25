@@ -220,7 +220,9 @@ def prepare():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("prepare", "install", "web", "desktop"))
+    parser.add_argument(
+        "action", choices=("prepare", "install", "build", "web", "desktop")
+    )
     action = parser.parse_args().action
     if action == "prepare":
         return prepare()
@@ -234,6 +236,7 @@ def main():
         DSH_DESKTOP_USER_DATA_DIR=str(home / "browser"),
         DSH_DESKTOP_OPEN_DEVTOOLS="0",
         DSH_CLIENT_TITLE="AURA",
+        DSH_TELEMETRY_DISABLED="1",
     )
 
     def execute(*args):
@@ -246,7 +249,8 @@ def main():
         execute("run", "dev:desktop")
     else:
         execute("run", "build")
-        execute("dsh", "web")
+        if action == "web":
+            execute("dsh", "web")
 
 
 if __name__ == "__main__":
