@@ -188,6 +188,42 @@ def add_science_agents(tree):
     preset.write_text(source, encoding="utf-8")
 
 
+def add_chat_tools(tree):
+    client = tree / "packages/client"
+    skeleton = client / "ui-conversation/src/client/skeleton"
+    shutil.copyfile(ROOT / "ui/StudyBar.tsx", skeleton / "StudyBar.tsx")
+    shutil.copyfile(ROOT / "ui/chat.css", tree / "apps/web/aura-chat.css")
+    changes = {
+        skeleton / "InputBar.tsx": {
+            "import { ContextMeter }": "import { StudyBar } from './StudyBar.tsx'\nimport { ContextMeter }",
+            "      {toast !== null && (": """      {occurrence === 'main' && sessionId !== undefined && !removed && !inert && subagent === null && (
+        <StudyBar key={String(sessionId)} session={String(sessionId)}
+          suggest={variant === 'hero' && empty && !locked && !promptDenied && !machineBusy && !running} />
+      )}
+      {toast !== null && (""",
+            "                  aria-label={primaryLabel}": "                  aria-label={primaryLabel} data-aura-send",
+            "                  aria-label={t('input.stop')}": "                  aria-label={t('input.stop')} data-aura-send",
+            "        data-composer-card\n": "        data-composer-card data-aura-input={workspaceTrigger ? 'picker' : 'chat'}\n",
+        },
+        client / "ui-primitives/src/client/UserMessageBubble.tsx": {
+            "<div {...props} className=": "<div {...props} data-aura-message className=",
+        },
+        client / "ui-chat/src/client/chat/AssistantMarkdown.tsx": {
+            "<div className={css.root} data-streaming=": (
+                "<div className={css.root} data-aura-answer={groupPart !== 'reasoning' "
+                "&& blocks.some(block => block.kind === 'text') || undefined} data-streaming="
+            ),
+        },
+    }
+    for path, edits in changes.items():
+        text = path.read_text(encoding="utf-8")
+        for anchor, replacement in edits.items():
+            if text.count(anchor) != 1:
+                raise ValueError(f"Unknown chat layout in {path.name}")
+            text = text.replace(anchor, replacement)
+        path.write_text(text, encoding="utf-8")
+
+
 def add_project_service(tree):
     source = tree / "packages/api/workspace-files/src"
     service = source / "index.ts"
@@ -297,9 +333,29 @@ def add_research_panel(tree):
         "FISH_LOGO_PATH, FISH_LOGO_VIEWBOX", "FishLogo"
     )
     text = text.replace("  const [hovering, setHovering] = useState(false)\n", "")
+    text = text.replace("{t('hero.preview')}", "Scientific IDE")
     hero.write_text(text, encoding="utf-8")
     text = locales.read_text(encoding="utf-8")
     text = re.sub(r"('hero\.headline': )[^\n]+", r"\1'AURA',", text)
+    for original, prompt in (
+        (
+            "Message or run a task, / commands, @ files or sessions",
+            "Ask about this project, / commands, @ files",
+        ),
+        (
+            "Describe what you want to build, / commands, @ files or sessions",
+            "What do you want to check? Use @ to add a file.",
+        ),
+        (
+            "Отправьте сообщение или запустите задачу, /команды, @файлы или сессии",
+            "Вопрос о проекте, /команды, @файлы",
+        ),
+        (
+            "Опишите, что вы хотите создать, /команды, @файлы или сессии",
+            "Что хотите проверить? Нажмите @, чтобы добавить файл.",
+        ),
+    ):
+        text = text.replace(original, prompt)
     locales.write_text(text, encoding="utf-8")
     roles = json.loads(
         (ROOT / "scripts/science-agents.json").read_text(encoding="utf-8")
@@ -368,7 +424,11 @@ def apply_aura(tree):
     html = re.sub(
         r"<title\b[^>]*>.*?</title>", "", html, flags=re.IGNORECASE | re.DOTALL
     )
-    html = html.replace("</head>", "<title>AURA · Scientific IDE</title>\n</head>", 1)
+    html = html.replace(
+        "</head>",
+        '<title>AURA · Scientific IDE</title>\n<link rel="stylesheet" href="./aura-chat.css">\n</head>',
+        1,
+    )
     html = html.replace(
         "</body>",
         '<script type="module" src="./aura-research.js"></script>\n'
@@ -382,6 +442,7 @@ def apply_aura(tree):
     brand_apps(tree)
     add_science_agents(tree)
     add_research_panel(tree)
+    add_chat_tools(tree)
 
 
 def prepare():

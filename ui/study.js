@@ -482,8 +482,17 @@
     tabs.clear()
     notebook = undefined
   }
+  function setParked(value) {
+    parked = value
+    window.dispatchEvent(new Event("aura:study-changed"))
+  }
+  window.addEventListener("aura:study-file", event => {
+    if (parked && session && active && event.detail?.session === session) {
+      event.detail.label = get("#target").textContent
+    }
+  })
   function park() {
-    parked = true
+    setParked(true)
     dialog.close()
   }
   const tools = projectTools(dialog, {
@@ -499,7 +508,7 @@
     get("#root-dir").open = true
     get("#project span").textContent = "Project"
     get("#root-dir span").textContent = "Project files"
-    parked = false
+    setParked(false)
     disposeTabs()
     running?.abort()
     running = undefined
@@ -521,7 +530,7 @@
     if (dialog.open) return
     dialog.showModal()
     panels.render()
-    if (parked) { parked = false; panels.showFile(); return }
+    if (parked) { setParked(false); panels.showFile(); return }
     reset()
   })
   window.addEventListener("aura:leave-session", disposeTabs)
@@ -564,9 +573,20 @@
     get("#theme").title = "Switch to " + (light ? "dark" : "light") + " theme"
     get("#theme").setAttribute("aria-label", get("#theme").title)
   }
-  try { setTheme(localStorage.getItem("aura.study.theme")) } catch { setTheme("dark") }
+  // Follow the chat appearance until the user chooses a separate Study theme.
+  let preferred
+  try { preferred = localStorage.getItem("aura.study.theme") } catch { /* Private window. */ }
+  function syncTheme() {
+    const system = document.documentElement.hasAttribute("data-ds-theme-source")
+    setTheme(preferred || (system && !document.body.hasAttribute("data-ds-dark-theme") ? "light" : "dark"))
+  }
+  syncTheme()
+  const appearance = new MutationObserver(syncTheme)
+  appearance.observe(document.body, {attributes:true, attributeFilter:["data-ds-dark-theme"]})
+  appearance.observe(document.documentElement, {attributes:true, attributeFilter:["data-ds-theme-source"]})
   get("#theme").onclick = () => {
-    setTheme(host.dataset.theme === "light" ? "dark" : "light")
+    preferred = host.dataset.theme === "light" ? "dark" : "light"
+    setTheme(preferred)
     try { localStorage.setItem("aura.study.theme", host.dataset.theme) } catch { /* Session only. */ }
   }
 

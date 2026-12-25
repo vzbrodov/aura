@@ -1217,3 +1217,92 @@ test("The chart inspector keeps original measurements while folding time", async
   assert.equal(chart.childElementCount, 0)
   assert.ok(get("#chart-head .ico path"))
 })
+
+test("the chat bar drafts questions and returns to a selection only in the active session", async t => {
+  const {window, dialog, get, open, select} = workspace(t, undefined, "study", async (_, payload) => ({
+    ok:true, value:JSON.stringify(JSON.parse(payload).action === "list" ?
+      {entries:[{name:"<file>.py"}]} : {text:"x = 1\ny = 2\nprivate = 3",revision:"r"})
+  }))
+  const client = join(app, "packages/client/ui-conversation")
+  const modules = createRequire(join(client, "package.json"))
+  const ts = createRequire(join(app, "package.json"))("typescript")
+  const source = readFileSync(join(client, "src/client/skeleton/StudyBar.tsx"), "utf8")
+  const {outputText} = ts.transpileModule(source, {
+    fileName:"StudyBar.tsx",
+    compilerOptions:{module:ts.ModuleKind.CommonJS, jsx:ts.JsxEmit.ReactJSX, target:ts.ScriptTarget.ES2022}
+  })
+  const exports = {}
+  new window.Function("require", "exports", outputText)(modules, exports)
+  const React = modules("react")
+  const {flushSync} = modules("react-dom")
+  const mount = window.document.createElement("div")
+  window.document.body.append(mount)
+  const previous = {window:globalThis.window, document:globalThis.document}
+  Object.assign(globalThis, {window, document:window.document})
+  let bar
+  t.after(async () => {
+    bar?.unmount()
+    await settled()
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete globalThis[key]
+      else globalThis[key] = value
+    }
+  })
+  bar = modules("react-dom/client").createRoot(mount)
+  const render = (session, suggest=true) => flushSync(() => bar.render(
+    React.createElement(exports.StudyBar, {key:session, session, suggest})
+  ))
+  render("alpha")
+  const drafts = []
+  window.addEventListener("aura:draft-review", event => {
+    drafts.push(event.detail.text)
+    assert.equal(event.detail.session, "alpha")
+    event.detail.applied = true
+  })
+  for (const button of mount.querySelectorAll(".aura-starters button")) button.click()
+  assert.equal(drafts.length, 3)
+  assert.match(drafts[0], /two saved runs/)
+  assert.match(drafts[1], /question.md/)
+  assert.match(drafts[2], /citation keys/)
+  render("alpha", false)
+  assert.equal(mount.querySelector(".aura-starters"), null)
+  open()
+  await settled()
+  await get("[data-path]").onclick()
+  const editor = get("#editor textarea")
+  editor.setSelectionRange(0, 11)
+  editor.dispatchEvent(new window.Event("select"))
+  get("#chat").click()
+  await settled()
+  assert.equal(dialog.open, false)
+  assert.match(mount.textContent, /<file>.py, lines 1–2/)
+  assert.equal(mount.querySelector("file"), null)
+  assert.doesNotMatch(mount.textContent, /private|x = 1/)
+  render("beta")
+  assert.doesNotMatch(mount.textContent, /file>.py/)
+  render("alpha")
+  mount.querySelector("button").click()
+  assert.equal(dialog.open, true)
+  assert.equal(get("#editor textarea"), editor)
+  assert.equal(editor.selectionEnd, 11)
+  get("#chat").click()
+  select("beta")
+  await settled()
+  assert.doesNotMatch(mount.textContent, /file>.py/)
+  assert.equal(drafts.length, 3)
+})
+
+test("Study follows the host theme until the user picks a local override", async t => {
+  const {window, dialog, get} = shell(t, "study")
+  const host = dialog.getRootNode().host
+  window.document.documentElement.dataset.dsThemeSource = "system"
+  await settled()
+  assert.equal(host.dataset.theme, "light")
+  window.document.body.toggleAttribute("data-ds-dark-theme", true)
+  await settled()
+  assert.equal(host.dataset.theme, "dark")
+  get("#theme").click()
+  window.document.documentElement.dataset.dsThemeSource = "dark"
+  await settled()
+  assert.equal(host.dataset.theme, "light")
+})

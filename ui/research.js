@@ -2,7 +2,9 @@
   const inline = document.getElementById("aura-report")
   const host = inline || document.createElement("div")
   if (!inline) document.body.append(host)
-  try { host.dataset.theme = localStorage.getItem("aura.study.theme") || "dark" } catch { /* Private window. */ }
+  const light = document.documentElement.hasAttribute("data-ds-theme-source") && !document.body.hasAttribute("data-ds-dark-theme")
+  host.dataset.theme = light ? "light" : "dark"
+  try { host.dataset.theme = localStorage.getItem("aura.study.theme") || host.dataset.theme } catch { /* Private window. */ }
   if (inline && window.matchMedia?.("(prefers-color-scheme: light)").matches) host.dataset.theme = "light"
   window.addEventListener("aura:theme", event => {
     host.dataset.theme = event.detail === "light" ? "light" : "dark"

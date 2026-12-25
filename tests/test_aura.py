@@ -204,6 +204,7 @@ class ScienceProject(unittest.TestCase):
             (tree / name).write_text("upstream")
         with (
             patch.object(harness, "add_research_panel"),
+            patch.object(harness, "add_chat_tools"),
             patch.object(harness, "add_science_agents"),
         ):
             harness.apply_aura(tree)
@@ -249,6 +250,9 @@ class ScienceProject(unittest.TestCase):
             "packages/experimental/liveshare/src/endpoint-classification.ts",
             client + "ui-primitives/src/client/FishLogo.tsx",
             client + "ui-conversation/src/client/input/hub.ts",
+            client + "ui-conversation/src/client/skeleton/InputBar.tsx",
+            client + "ui-primitives/src/client/UserMessageBubble.tsx",
+            client + "ui-chat/src/client/chat/AssistantMarkdown.tsx",
             client + "ui-plugin-manager/src/client/index.ts",
             "packages/skill/skill-filesystem/src/discover.ts",
             sidebar,
@@ -261,6 +265,12 @@ class ScienceProject(unittest.TestCase):
         harness.apply_aura(tree)
         self.assertEqual((tree / sidebar).read_text().count("aura:show-runs"), 1)
         self.assertEqual((tree / sidebar).read_text().count("aura:show-papers"), 1)
+        composer = (tree / hero).with_name("InputBar.tsx").read_text()
+        self.assertIn("occurrence === 'main'", composer)
+        self.assertIn("<StudyBar key={String(sessionId)}", composer)
+        self.assertTrue((tree / hero).with_name("StudyBar.tsx").is_file())
+        self.assertIn("aura-chat.css", (tree / "apps/web/index.html").read_text())
+        self.assertIn(".aura-study-bar", (tree / "apps/web/aura-chat.css").read_text())
         self.assertIn("'.aura/papers.json'", (tree / preview).read_text())
         host = tree / "packages/api/workspace-files/src"
         config = json.loads((host.parent / "tsconfig.host.json").read_text())

@@ -59,7 +59,8 @@ Two scripts can agree and still use the same wrong assumption.
 
 Open the light curve folder in a session in the Linux app or the local
 web app. Select **Study** in the sidebar. The project owner can use this
-panel on a Linux host with Python 3.
+panel on a Linux host with Python 3. You can also choose **Open Study**
+above the chat box.
 
 Use **Explorer** on the left to open files. In a Python or Julia script,
 click a name in **Outline** to jump to its line. Each tab keeps your place
@@ -77,7 +78,8 @@ return to the conversation and keep your tabs open.
 Use the two panel buttons next to **Chat** to make room for the editor.
 Drag a divider or focus it and use the arrow keys. Double-click it to
 reset its width. The sun or moon button switches between light and dark
-themes. On a small screen, you see one panel at a time.
+themes. Study follows the chat theme until you choose your own.
+On a small screen, you see one panel at a time.
 
 ### Try the light curve example
 
@@ -105,7 +107,12 @@ To ask about a script, save it and select the lines you want to check.
 Choose a role in **Science agents** and add a question. **Draft in chat**
 adds the file path, line numbers and question to your current draft.
 Check it in Standard mode and send it when you are ready. You can also
-use **Copy request**. Open **Study** again to return to your tabs.
+use **Copy request**. Choose **Back to Study** above the chat box to
+return to the same file and selection.
+
+In an empty chat with a project open, choose **Compare runs**, **Check a
+hypothesis** or **Check sources** to start a draft. Edit the question
+before you send it. The last two options refer to `question.md`.
 
 For scripts, notes and tables, use UTF-8 files up to 256 KiB. Edit Python, Julia and
 Markdown. CSV and TSV tables are read-only and need a header row. The plot
