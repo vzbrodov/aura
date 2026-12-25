@@ -1,7 +1,7 @@
 # AURA
 
-AURA is a scientific IDE in early development. It shows you what changed
-between two runs of your code.
+AURA is a scientific IDE in early development. It helps you compare runs
+of your code and keep a reading list for each project.
 
 You can run a Python or Julia script in your project folder and compare two
 runs in a browser. The report works offline. You do not need an AI account.
@@ -73,6 +73,52 @@ Use paths from your project folder for the script and data. Repeat
 AURA uses the project's `.venv` for Python if it finds one. Otherwise it
 uses the Python that started AURA. Julia runs with `--project=.`.
 Install the packages your script needs first.
+
+## Find papers
+
+In a project folder, try a search in the terminal. The default source is
+arXiv. You can use a topic or an arXiv ID.
+
+```sh
+aura-run papers . search "stellar rotation"
+aura-run papers . save 1 --pdf
+```
+
+The second command saves result 1 from your last search in this project.
+Leave out `--pdf` to save just the citation. Check the title and authors
+before you cite a result.
+
+For journal articles, try Crossref. For astronomy, you can also use NASA ADS.
+Set `ADS_API_TOKEN` in your environment with a token from your
+[ADS account](https://ui.adsabs.harvard.edu/user/settings/token).
+
+```sh
+aura-run papers . search "stellar rotation" --source crossref
+aura-run papers . search 'title:"stellar rotation"' --source ads
+```
+
+Only the source you choose receives your search. Each search replaces the
+numbered results. Saved papers stay in `.aura/papers.json`. If two records
+share a DOI, arXiv ID or ADS bibcode, AURA keeps one citation key.
+
+You can also add a paper offline. Replace the example details and file name
+with your own. Repeat `--author` for each author.
+
+```sh
+aura-run papers . add "Example study" --author "Lee, A." --year 2025 --file study.pdf
+aura-run papers .
+aura-run papers . bibtex > references.bib
+```
+
+The middle command lists the keys. To add a PDF later, use
+`aura-run papers . pdf KEY --file study.pdf`. Without `--file`, AURA tries
+arXiv if the record has an arXiv ID. PDFs up to 64 MiB go in `papers/`.
+Check that folder before you share a project.
+
+In the app, select **Papers** and click **Refresh** after saving a paper.
+Filter the list by title, author, year or ID. **Copy key** copies a key for
+LaTeX. **Export BibTeX** downloads all saved entries, even with a filter on.
+From a source checkout, use `python3 aura.py` in place of `aura-run`.
 
 ## Read a run
 

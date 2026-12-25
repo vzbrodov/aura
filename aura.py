@@ -12,6 +12,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+import aura_papers
+
 ROOT = Path(__file__).resolve().parent
 EXAMPLE = ROOT / "examples" / "period"
 
@@ -23,6 +25,7 @@ def attach(path):
     store.mkdir(mode=0o700)
     (store / ".gitignore").write_text("*\n")
     (store / "runs").mkdir()
+    aura_papers.store(path, [])
     export(path)
 
 
@@ -239,16 +242,6 @@ def metrics(folder):
     }
 
 
-def write_report_file(target, text):
-    # A workspace refresh should see either the old file or the complete new one.
-    temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
-    try:
-        temporary.write_text(text, encoding="utf-8")
-        temporary.replace(target)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
 def export(project):
     runs = []
     for file in sorted((project / ".aura/runs").glob("*/run.json"), reverse=True):
@@ -259,14 +252,14 @@ def export(project):
     data = {"schema": "aura.runs.v1", "project": project.name, "runs": runs}
     dest = project / ".aura"
     encoded = json.dumps(data, allow_nan=False).replace("<", r"\u003c")
-    write_report_file(dest / "runs.json", encoded)
+    aura_papers.write_atomic(dest / "runs.json", encoded)
     template = (ROOT / "ui/report.html").read_text(encoding="utf-8")
     script = (ROOT / "ui/research.js").read_text(encoding="utf-8")
     html = template.replace("/* AURA_SCRIPT */", script).replace(
         "/* AURA_DATA */", encoded
     )
     report = dest / "report.html"
-    write_report_file(report, html)
+    aura_papers.write_atomic(report, html)
     return report
 
 
@@ -296,6 +289,7 @@ def main():
             cmd.add_argument("args", nargs=argparse.REMAINDER)
         if action in ("verify", "repeat"):
             cmd.add_argument("run_id", help="Full ID from the run folder or report")
+    aura_papers.add_commands(sub)
     opt = parser.parse_args()
     project = opt.project.resolve()
     if opt.action == "attach":
@@ -318,6 +312,9 @@ def main():
     store = project / ".aura/runs"
     if not store.is_dir() or store.resolve() != store:
         parser.error("Choose an AURA project.")
+    if opt.action == "papers":
+        aura_papers.run(project, opt)
+        return 0
     if opt.action == "verify":
         record = read_run(project, opt.run_id)
         problems = verify(project, record)

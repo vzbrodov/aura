@@ -18,6 +18,7 @@ CONFIG = ROOT / "packaging/linux"
 OUTPUT = ROOT / "build/packages"
 # Include only the files the installed research command needs.
 RESEARCH = (
+    "aura_papers.py",
     "examples/period/flux.csv",
     "examples/period/period.py",
     "examples/period/period.jl",

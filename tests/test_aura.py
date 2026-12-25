@@ -250,6 +250,9 @@ class ScienceProject(unittest.TestCase):
             shutil.copyfile(harness.SOURCE / name, tree / name)
         harness.apply_aura(tree)
         self.assertEqual((tree / sidebar).read_text().count("aura:show-runs"), 1)
+        self.assertEqual((tree / sidebar).read_text().count("aura:show-papers"), 1)
+        self.assertIn("'.aura/papers.json'", (tree / preview).read_text())
+        self.assertIn("aura-papers.js", (tree / "apps/web/index.html").read_text())
         self.assertIn("'.aura/runs.json'", (tree / preview).read_text())
         self.assertIn(
             "'remote:workspaceFiles', 'uiSession'", (tree / preview).read_text()

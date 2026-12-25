@@ -25,4 +25,6 @@ for root in "$scratch/deb" "$scratch/rpm"; do
   desktop-file-validate "$root/usr/share/applications/aura.desktop"
   "$root/usr/bin/aura-run" demo "$root/study"
   test -s "$root/study/.aura/report.html"
+  "$root/usr/bin/aura-run" papers "$root/study" add "Test paper" --year 2026
+  "$root/usr/bin/aura-run" papers "$root/study" bibtex | grep -F 'Test paper'
 done

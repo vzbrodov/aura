@@ -37,15 +37,15 @@ test("the report compares a repeat with its original run", t => {
   assert.equal(panel.querySelectorAll("[data-metric][data-change]").length, 2)
 })
 
-function shell(t) {
+function shell(t, module = "research") {
   const web = join(app, "apps/web")
   const { window } = new JSDOM(readFileSync(join(web, "index.html"), "utf8"), {
     runScripts: "outside-only"
   })
   t.after(() => window.close())
   const { document } = window
-  assert.ok(document.querySelector('script[src="./aura-research.js"]'))
-  window.eval(readFileSync(join(web, "aura-research.js"), "utf8"))
+  assert.ok(document.querySelector(`script[src="./aura-${module}.js"]`))
+  window.eval(readFileSync(join(web, `aura-${module}.js`), "utf8"))
   const dialog = document.body.lastElementChild.shadowRoot.querySelector("dialog")
   // jsdom does not have a native modal layer.
   dialog.showModal = () => { dialog.open = true }
@@ -65,8 +65,8 @@ test("the sidebar works without a workspace", t => {
   assert.equal(dialog.open, false)
 })
 
-function workspace(t, readBytes) {
-  const panel = shell(t)
+function workspace(t, readBytes, module = "research") {
+  const panel = shell(t, module)
   const { window } = panel
   window.TextDecoder = TextDecoder
   const reader = readFileSync(join(root, "ui/workspace.ts"), "utf8")
@@ -87,7 +87,7 @@ function workspace(t, readBytes) {
   t.after(() => dispose())
   return {
     ...panel,
-    open() { window.dispatchEvent(new window.Event("aura:show-runs")) },
+    open() { window.dispatchEvent(new window.Event(module === "papers" ? "aura:show-papers" : "aura:show-runs")) },
     select(id) { key = id; sync() }
   }
 }
@@ -185,4 +185,45 @@ test("failed reads clear old results and allow a local file", async t => {
   await settled()
   assert.equal(get("#notice").hidden, false)
   assert.equal(get("tbody").textContent, "")
+})
+
+test("Papers reads the CLI library, filters it and exports both citations", async t => {
+  const project = mkdtempSync(join(tmpdir(), "aura-papers-"))
+  t.after(() => rmSync(project, { recursive: true, force: true }))
+  const cli = (...args) => execFileSync("python3", [join(root, "aura.py"), ...args], {stdio: ["ignore", "ignore", "inherit"]})
+  cli("attach", project)
+  cli("papers", project, "add", "Dust <em>test</em>", "--author", "Sky, A.", "--doi", "10.1234/dust")
+  cli("papers", project, "add", "Gas clouds", "--year", "2025")
+  const { open, get, window, select } = workspace(t, async (id, path) => {
+    assert.equal(path, ".aura/papers.json")
+    if (id === "beta") return {ok: false}
+    return {ok: true, value: {eof: true, data: readFileSync(join(project, path))}}
+  }, "papers")
+  open()
+  await settled()
+  assert.equal(get("ul").children.length, 2)
+  assert.equal(get("ul em"), null)
+  assert.match(get("ul").textContent, /Dust <em>/)
+  get("input").value = "sky"
+  get("input").dispatchEvent(new window.Event("input"))
+  assert.equal(get("ul").children.length, 1)
+  assert.equal(get("a").href, "https://doi.org/10.1234/dust")
+  let saved, name, copied
+  window.navigator.clipboard = {writeText: async key => { copied = key }}
+  await get("footer button").onclick()
+  assert.match(copied, /^Sky_/)
+  window.URL.createObjectURL = blob => { saved = blob; return "blob:test" }
+  window.HTMLAnchorElement.prototype.click = function() { name = this.download }
+  get("#export").click()
+  assert.equal(name, "references.bib")
+  const reader = new window.FileReader()
+  const output = new Promise(resolve => { reader.onload = () => resolve(reader.result) })
+  reader.readAsText(saved)
+  const library = JSON.parse(readFileSync(join(project, ".aura/papers.json"), "utf8"))
+  assert.equal(await output, library.papers.map(row => row.bibtex).join("\n"))
+  select("beta")
+  await settled()
+  assert.equal(get("ul").children.length, 0)
+  assert.equal(get("#export").disabled, true)
+  assert.match(get("[role=status]").textContent, /Could not read/)
 })

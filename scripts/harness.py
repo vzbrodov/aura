@@ -165,7 +165,8 @@ def add_research_panel(tree):
     text = locales.read_text(encoding="utf-8")
     text = re.sub(r"('hero\.headline': )[^\n]+", r"\1'AURA',", text)
     locales.write_text(text, encoding="utf-8")
-    shutil.copyfile(ROOT / "ui/research.js", tree / "apps/web/aura-research.js")
+    for module in ("research", "papers"):
+        shutil.copyfile(ROOT / f"ui/{module}.js", tree / f"apps/web/aura-{module}.js")
 
 
 def apply_aura(tree):
@@ -199,7 +200,8 @@ def apply_aura(tree):
     html = html.replace("</head>", "<title>AURA · Scientific IDE</title>\n</head>", 1)
     html = html.replace(
         "</body>",
-        '<script type="module" src="./aura-research.js"></script>\n</body>',
+        '<script type="module" src="./aura-research.js"></script>\n'
+        '<script type="module" src="./aura-papers.js"></script>\n</body>',
         1,
     )
     index.write_text(html, encoding="utf-8")

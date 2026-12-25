@@ -49,6 +49,9 @@ class LinuxPackages(unittest.TestCase):
         self.assertEqual(len(list((study / ".aura/runs").iterdir())), 2)
         self.assertTrue((study / ".dsh/skills/check-result/SKILL.md").is_file())
         self.assertTrue((study / "src/period.jl").is_file())
+        command = [root / "usr/bin/aura-run", "papers", study]
+        subprocess.run([*command, "add", "Test study"], check=True, capture_output=True)
+        self.assertIn(b"Test study", subprocess.check_output([*command, "bibtex"]))
 
     def test_incomplete_desktop(self):
         (self.app / "resources/app.asar").unlink()
