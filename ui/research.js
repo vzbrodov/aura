@@ -1,0 +1,192 @@
+(() => {
+  const inline = document.getElementById("aura-report")
+  const host = inline || document.createElement("div")
+  if (!inline) document.body.append(host)
+  const root = host.attachShadow({mode: "open"})
+  root.innerHTML = `
+    <style>
+      :host{all:initial;color-scheme:dark;--sky:#101c25;--paper:#152530;--edge:#30424e;
+        --ink:#edf4f6;--dim:#aabcc6;--signal:#83decb;--change:#ffc17a;
+        font:0.9375rem/1.5 system-ui,sans-serif;color:var(--ink);display:block}
+      @media(prefers-color-scheme:light){:host{color-scheme:light;--sky:#f8fafc;--paper:#edf2f6;
+        --ink:#152530;--edge:#ccd7df;--dim:#536577;--signal:#076858;--change:#944610}}
+      *{box-sizing:border-box}
+      button,select{border:1px solid var(--edge);background:var(--sky);color:var(--ink);
+        padding:8px 12px;border-radius:6px;font:inherit;max-width:100%;min-width:0}
+      button{cursor:pointer;touch-action:manipulation}
+      @media(hover:hover){button:hover,select:hover{border-color:var(--signal)}}
+      button:active{background:var(--edge)}
+      @media(prefers-reduced-motion:no-preference){button:active:not(:focus-visible){transform:scale(.98)}}
+      button:focus-visible,select:focus-visible{outline:2px solid var(--signal)}
+      #open{position:fixed;right:14px;bottom:14px;z-index:2147483600;color:var(--signal);
+        background:var(--paper);box-shadow:0 2px 9px #0003;font-weight:600}
+      dialog{width:min(960px,96vw);max-height:90dvh;background:var(--sky);padding:0;
+        color:var(--ink);border:1px solid var(--edge);border-radius:12px}
+      dialog::backdrop{background:#050e17a6}
+      article{max-width:1020px;margin:auto;padding:clamp(16px,4vw,44px)}
+      header,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+      header{padding-bottom:18px;border-bottom:1px solid var(--edge)}
+      strong{letter-spacing:.18em;color:var(--signal)}nav{margin-left:auto}
+      h1{font-size:clamp(1.5rem,4vw,2.1rem);line-height:1.2;letter-spacing:-.03em;margin:25px 0 4px;overflow-wrap:anywhere}
+      p,footer,label,small{color:var(--dim)}p{margin:0 0 20px}
+      section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:14px}
+      select{width:100%;margin-top:5px;padding:11px;background:var(--paper);font-variant-numeric:tabular-nums}
+      label{min-width:0;font-size:13px}
+      table{width:100%;table-layout:fixed;border-collapse:collapse;margin:22px 0}
+      td,th{border-bottom:1px solid var(--edge);text-align:left;padding:10px 6px;overflow-wrap:anywhere;
+        vertical-align:top;font-weight:400;font-size:13px}
+      th{color:var(--dim);width:26%}
+      td{font:13px/1.5 ui-monospace,monospace;white-space:pre-wrap}
+      thead th{font-weight:600;color:var(--ink);background:var(--paper)}
+      tr[data-change] td{color:var(--change)}
+      tr[data-metric] td{font-size:17px}
+      #notice,[data-caution]{color:var(--change)}footer{font-size:.8125rem;overflow-wrap:anywhere}
+      #check{margin:18px 0 0;border-left:3px solid var(--signal);padding:3px 12px}
+      #check[data-caution]{border-color:var(--change)}
+      details{margin-top:14px}summary{cursor:pointer;color:var(--dim);padding:8px 0}
+      details td{font-size:.75rem}details table{margin-top:4px}
+      @media(pointer:coarse){button,select,summary{min-height:44px}select{font-size:1rem}}
+      [hidden]{display:none!important}
+      @media(max-width:540px){td,th{font-size:12px;padding:8px 3px}nav{margin-left:0}button{min-height:44px}}
+    </style>
+    <button id="open">AURA · Runs</button>
+    <dialog aria-label="Research runs"></dialog>
+    <article>
+      <header>
+        <svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="var(--signal)" stroke-width="1.6" aria-hidden="true">
+          <circle cx="16" cy="16" r="10"/><ellipse cx="16" cy="16" rx="16" ry="5" transform="rotate(-35 16 16)"/>
+          <circle cx="23" cy="8" r="2.2" fill="var(--signal)"/>
+        </svg><strong>AURA</strong><span>Research runs</span>
+        <nav><input type="file" hidden accept=".json">
+          <button id="load">Open runs.json</button><button id="close">Close</button>
+        </nav>
+      </header>
+      <h1>Compare runs</h1>
+      <p id="summary">Choose the runs.json file in your project's .aura folder.</p>
+      <p id="notice" role="alert" hidden></p>
+      <section hidden>
+        <label>Run A<select id="a"></select></label>
+        <label>Run B<select id="b"></select></label>
+      </section>
+      <div id="check" role="status" hidden></div>
+      <table id="results" hidden aria-label="Run details">
+        <thead><tr><th>Field</th><th>Run A</th><th>Run B</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <details hidden><summary>Check source and file hashes</summary>
+        <table aria-label="File hashes"><thead><tr><th>SHA-256</th><th>Run A</th><th>Run B</th></tr></thead>
+          <tbody id="hashes"></tbody></table>
+      </details>
+      <footer aria-live="polite">AURA reads the file on this device.</footer>
+    </article>`
+  const get = selector => root.querySelector(selector)
+  const dialog = get("dialog")
+  if (inline) {
+    get("#close").hidden = get("#open").hidden = true
+  } else {
+    dialog.append(get("article"))
+    get("#open").onclick = () => dialog.showModal()
+    get("#close").onclick = () => dialog.close()
+  }
+
+  let runs = []
+  const a = get("#a"), b = get("#b")
+  const fields = run => new Map([
+    ["Status", run.status],
+    ...Object.entries(run.metrics || {}).map(([key, value]) => ["Result · " + key, value]),
+    ["Script", run.script], ["Arguments", JSON.stringify(run.args)], ["Runtime", run.runtime],
+    ["Source SHA-256", run.source],
+    ...Object.entries(run.files).map(([key, value]) => ["File · " + key, value])
+  ])
+
+  function compare() {
+    const first = runs[a.selectedIndex], second = runs[b.selectedIndex]
+    const left = fields(first), right = fields(second)
+    const body = get("tbody")
+    body.replaceChildren()
+    get("#hashes").replaceChildren()
+    let changes = 0
+    let changedFiles = 0
+    for (const key of new Set([...left.keys(), ...right.keys()])) {
+      const x = left.get(key), y = right.get(key)
+      const hash = key === "Source SHA-256" || key.startsWith("File · ")
+      const row = (hash ? get("#hashes") : body).insertRow()
+      if (x !== y) {
+        row.dataset.change = ""
+        changes++
+        if (hash) changedFiles++
+      }
+      if (key.startsWith("Result · ")) row.dataset.metric = ""
+      const label = document.createElement("th")
+      label.scope = "row"
+      label.textContent = key + (x !== y ? " ≠" : "")
+      row.append(label)
+      for (const item of [x, y]) row.insertCell().textContent = item ?? "—"
+    }
+    const check = get("#check")
+    let warning = ""
+    if (first.status !== "done" || second.status !== "done") {
+      warning = "A run did not finish. Check its log before you compare results."
+    } else if (a.selectedIndex === b.selectedIndex) {
+      warning = "Choose two different runs to compare them."
+    } else if (changedFiles) {
+      warning = "The script or a tracked file changed. Check the hashes below."
+    } else if (!first.inputs?.length || !second.inputs?.length) {
+      warning = "A run has no listed data files. Use --input to record your data files."
+    } else if (first.runtime !== second.runtime) {
+      warning = "The software versions differ. Check how this affects the result."
+    }
+    check.toggleAttribute("data-caution", Boolean(warning))
+    check.textContent = warning || "The script and tracked files match. The software version is the same."
+    get("footer").textContent = "Fields that differ: " + changes + ". A dash means no value was saved."
+  }
+
+  function show(data) {
+    if (data?.schema !== "aura.runs.v1" || typeof data.project !== "string" ||
+        !Array.isArray(data.runs) || !data.runs.every(r => r && typeof r.id === "string" &&
+          typeof r.script === "string" && Array.isArray(r.args) && r.files && typeof r.files === "object")) {
+      throw Error("Invalid file")
+    }
+    runs = data.runs
+    get("#notice").hidden = true
+    get("h1").textContent = data.project
+    get("#summary").textContent = runs.length ?
+      (runs.length === 1 ? "One run saved. Run another test to compare results." :
+        runs.length + " runs saved. The newest run comes first.") :
+      "No runs yet. Run a script and open the new report."
+    get("section").hidden = get("table").hidden = !runs.length
+    get("#check").hidden = get("details").hidden = !runs.length
+    get("details").open = false
+    for (const select of [a, b]) {
+      select.replaceChildren()
+      for (const run of runs) {
+        const label = [run.script, ...run.args].join(" ") + " · " + run.id
+        select.add(new Option(label, run.id))
+      }
+      select.disabled = runs.length < 2
+      select.onchange = compare
+    }
+    if (!runs.length) {
+      get("footer").textContent = "AURA reads the file on this device."
+      return
+    }
+    a.selectedIndex = runs.length > 1 ? 1 : 0
+    b.selectedIndex = 0
+    compare()
+  }
+
+  const file = get("input")
+  get("#load").onclick = () => file.click()
+  file.onchange = async () => {
+    if (!file.files.length) return
+    try {
+      show(JSON.parse(await file.files[0].text()))
+    } catch {
+      get("#notice").textContent = "Could not read this file. Choose a runs.json file from AURA."
+      get("#notice").hidden = false
+    } finally {
+      file.value = ""
+    }
+  }
+  if (inline) show(JSON.parse(document.getElementById("aura-data").textContent))
+})()
