@@ -1,0 +1,11 @@
+Package: aura-ide
+Version: @VERSION@-1
+Section: science
+Priority: optional
+Architecture: amd64
+Maintainer: vzbrodov <vzbrodov@users.noreply.github.com>
+Homepage: https://github.com/vzbrodov/aura
+Depends: python3 (>= 3.12), libgtk-3-0 | libgtk-3-0t64, libnss3, libasound2 | libasound2t64, libgbm1, libxss1, libxtst6, libnotify4, libsecret-1-0, xdg-utils
+Description: Scientific IDE for local research
+ Run code in your project folder and compare results from Python or Julia.
+ Install Julia separately to run Julia scripts.

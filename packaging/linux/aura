@@ -1,0 +1,7 @@
+#!/bin/sh
+export DSH_HOME="$HOME/.aura/harness"
+export DSH_DESKTOP_USER_DATA_DIR="$DSH_HOME/browser"
+export DSH_CLIENT_TITLE=AURA
+export DSH_DESKTOP_OPEN_DEVTOOLS=0
+export DSH_TELEMETRY_DISABLED=1
+exec /opt/aura/aura "$@"

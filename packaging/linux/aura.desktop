@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=AURA
+GenericName=Scientific IDE
+Comment=Run code and compare research results
+Exec=/usr/bin/aura
+Icon=aura
+Terminal=false
+Categories=Development;IDE;

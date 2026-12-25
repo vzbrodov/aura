@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/../build/packages"
+version=${1:?Pass the AURA version}
+deb=aura-linux-amd64.deb
+rpm=aura-linux-x86_64.rpm
+sha256sum --check SHA256SUMS
+test "$(dpkg-deb -f "$deb" Package)" = aura-ide
+test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+test "$(dpkg-deb -f "$deb" Version)" = "$version-1"
+test "$(rpm -qp --queryformat '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}' "$rpm")" = "aura-ide-$version-1.x86_64"
+
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+mkdir "$scratch/rpm"
+dpkg-deb -x "$deb" "$scratch/deb"
+rpm2cpio "$rpm" | (cd "$scratch/rpm" && cpio --quiet -id --no-absolute-filenames)
+for root in "$scratch/deb" "$scratch/rpm"; do
+  test -x "$root/usr/bin/aura"
+  test -x "$root/opt/aura/aura"
+  test -s "$root/opt/aura/resources/app.asar"
+  test -s "$root/opt/aura/CREDITS.md"
+  test -s "$root/opt/aura/licenses/THIRD_PARTY_NOTICES.md"
+  desktop-file-validate "$root/usr/share/applications/aura.desktop"
+  "$root/usr/bin/aura-run" demo "$root/study"
+  test -s "$root/study/.aura/report.html"
+done

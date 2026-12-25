@@ -9,6 +9,23 @@ runs in a browser. The report works offline. You do not need an AI account.
 The desktop and web apps are experimental. We have tested the Python example and the report.
 We still need to test the full apps and the Julia example.
 
+## Download for Linux
+
+Choose a package for your x86-64 computer. These links work after the first
+[release](https://github.com/vzbrodov/aura/releases). The packages are unsigned.
+
+| System | Download | Install from the download folder |
+| --- | --- | --- |
+| Ubuntu 24.04 | [Download .deb](https://github.com/vzbrodov/aura/releases/latest/download/aura-linux-amd64.deb) | `sudo apt install ./aura-linux-amd64.deb` |
+| Fedora with Python 3.12 or newer | [Download .rpm](https://github.com/vzbrodov/aura/releases/latest/download/aura-linux-x86_64.rpm) | `sudo dnf install ./aura-linux-x86_64.rpm` |
+
+To check a download, save [SHA256SUMS](https://github.com/vzbrodov/aura/releases/latest/download/SHA256SUMS)
+in the same folder and run `sha256sum --check --ignore-missing SHA256SUMS`.
+
+Open **AURA** from your apps menu. To try the example, run
+`aura-run demo light-curve` in a terminal. You can use `aura-run` in place of
+`python3 aura.py` in the steps below. Install Julia separately if you need it.
+
 ## Try a light curve
 
 Use Python 3.12 or later. From the root of this repository, run
@@ -115,6 +132,17 @@ Open your study folder as a workspace. Select **Research runs** and open
 `.aura/runs.json`. Load the file again after a new run. New projects include
 the [check-result skill](skills/check-result/SKILL.md). You can ask an agent
 to check two runs and suggest a test for another explanation.
+
+## Build Linux packages
+
+Run **Linux packages** in [GitHub Actions](https://github.com/vzbrodov/aura/actions/workflows/linux.yml)
+to test a build. Download `aura-linux` from the run page. A manual run uses
+version `0.0.0` and keeps the files for seven days.
+
+Pushing a tag such as `v0.1.0` builds both packages and runs the light curve
+example from each one. If the checks pass, GitHub publishes both files and
+their checksums in Releases. GitHub Packages also gets a copy as an OCI
+artifact, for example `ghcr.io/vzbrodov/aura-linux:v0.1.0`.
 
 ## Tests
 
