@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import notebook
 import preview
 
 EDIT = (".py", ".jl", ".md")
@@ -70,14 +71,16 @@ def listing(folder):
     return {"entries": entries}
 
 
-def read(folder, name):
+def read(folder, name, limit=LIMIT):
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
     with os.fdopen(os.open(name, flags, dir_fd=folder), "rb") as stream:
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
             raise ValueError("Choose a regular file with no links.")
-        raw = stream.read(LIMIT + 1)
-    if len(raw) > LIMIT:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        if limit == notebook.LIMIT:
+            raise ValueError("Choose a notebook up to 4 MiB.")
         raise ValueError("Choose a file up to 256 KiB.")
     if b"\0" in raw:
         raise ValueError("Choose a UTF-8 text file.")
@@ -91,7 +94,7 @@ def file_revision(folder, name, data):
     return hashlib.sha256(location + data).hexdigest()
 
 
-def save(folder, name, raw, info, text):
+def save(folder, name, raw, info, text, limit=LIMIT):
     if not isinstance(text, str) or "\0" in text:
         raise ValueError("Choose UTF-8 text.")
     if info.st_uid != os.geteuid() or not info.st_mode & stat.S_IWUSR:
@@ -99,7 +102,9 @@ def save(folder, name, raw, info, text):
     if raw.count(b"\r\n") == raw.count(b"\n") and b"\r\n" in raw:
         text = text.replace("\r\n", "\n").replace("\n", "\r\n")
     data = text.encode("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8")
-    if len(data) > LIMIT:
+    if len(data) > limit:
+        if limit == notebook.LIMIT:
+            raise ValueError("Keep the notebook under 4 MiB.")
         raise ValueError("Keep the file under 256 KiB.")
     temp = ".aura-edit-" + secrets.token_hex(12)
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder)
@@ -155,6 +160,30 @@ def handle(message):
     parts = path.split("/") if path else []
     if not all(map(valid, parts)):
         raise ValueError("Choose a path inside the project.")
+    if (
+        action == "create"
+        and len(parts) == 1
+        and path.lower().endswith(preview.NOTEBOOK)
+    ):
+        doc = {"nbformat": 4, "nbformat_minor": 5, "metadata": {}, "cells": []}
+        text = notebook.update(
+            doc,
+            {
+                "language": message.get("language"),
+                "cells": [{"type": "code", "source": ""}],
+            },
+        )
+        try:
+            fd = os.open(
+                path, os.O_CREAT | os.O_WRONLY | os.O_EXCL | os.O_NOFOLLOW, 0o600
+            )
+        except FileExistsError as error:
+            raise ValueError(
+                "That file already exists. Choose a different name."
+            ) from error
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(text)
+        return {"path": path}
     if action == "list":
         with directory(parts) as folder:
             return listing(folder)
@@ -168,7 +197,19 @@ def handle(message):
     with directory(parts) as folder:
         if action == "save":
             fcntl.flock(folder, fcntl.LOCK_EX)
-        if name.lower().endswith(preview.FITS + preview.NOTEBOOK):
+        if name.lower().endswith(preview.NOTEBOOK):
+            raw, info = read(folder, name, notebook.LIMIT)
+            revision = file_revision(folder, name, raw)
+            doc = notebook.load(raw)
+            if action == "open":
+                return {**notebook.view(doc), "revision": revision}
+            if revision != message.get("revision"):
+                raise ValueError(
+                    "The notebook changed on disk. Copy your edits before reloading."
+                )
+            text = notebook.update(doc, message)
+            return save(folder, name, raw, info, text, notebook.LIMIT)
+        if name.lower().endswith(preview.FITS):
             if action != "open":
                 raise ValueError("Previews are read-only.")
             flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
@@ -176,9 +217,7 @@ def handle(message):
                 info = os.fstat(stream.fileno())
                 if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                     raise ValueError("Choose a regular file with no links.")
-                if name.lower().endswith(preview.FITS):
-                    return preview.fits(stream, info.st_size, message)
-                return preview.notebook(stream)
+                return preview.fits(stream, info.st_size, message)
         raw, info = read(folder, name)
         text = raw.decode("utf-8-sig")
         revision = file_revision(folder, name, raw)
@@ -198,6 +237,8 @@ if __name__ == "__main__":
         reply = handle(json.load(sys.stdin))
     except (UnicodeError, csv.Error, RecursionError, OverflowError):
         reply = {"error": "Check the file format and UTF-8 encoding."}
+    except (KeyError, AttributeError):
+        reply = {"error": "Check the notebook structure."}
     except (TypeError, ValueError) as error:
         reply = {"error": str(error)}
     except OSError:

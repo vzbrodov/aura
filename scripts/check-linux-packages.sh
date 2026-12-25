@@ -28,6 +28,9 @@ for root in "$scratch/deb" "$scratch/rpm"; do
   test -s "$root/study/light-curve.ipynb"
   test -s "$root/study/data/stars.fits"
   test -s "$root/opt/aura/scripts/launch.py"
+  test -s "$root/opt/aura/scripts/cells.jl"
+  printf 'eCA9IDM=\neCAqIDQ=\n' | python3 -I -u "$root/opt/aura/scripts/cells.py" |
+    python3 -c 'import sys; assert sys.stdin.readlines()[1].split("\t")[2] == "MTI="'
   (cd "$root/study" && python3 -I -S -B "$root/opt/aura/scripts/study.py" <<<'{"action":"open","path":"data/stars.fits"}') |
     python3 -c 'import json, sys; assert json.load(sys.stdin)["width"] == 96'
   "$root/usr/bin/aura-run" papers "$root/study" add "Test paper" --year 2026

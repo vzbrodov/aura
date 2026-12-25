@@ -67,7 +67,7 @@ test("the sidebar works without a workspace", t => {
   assert.equal(dialog.open, false)
 })
 
-function workspace(t, readBytes, module = "research", auraPapers, auraRun) {
+function workspace(t, readBytes, module = "research", auraPapers, auraRun, auraCell) {
   const panel = shell(t, module)
   const { window } = panel
   window.TextDecoder = TextDecoder
@@ -82,7 +82,7 @@ function workspace(t, readBytes, module = "research", auraPapers, auraRun) {
   const ctx = {
     effect(fn) { dispose = fn() },
     uiSession: {adapter: {current}},
-    remote: {workspaceFiles: {readBytes, auraPapers, auraStudy: auraPapers, auraRun}}
+    remote: {workspaceFiles: {readBytes, auraPapers, auraStudy: auraPapers, auraRun, auraCell}}
   }
   const register = new window.Function("ctx", stripTypeScriptTypes(reader))
   register(ctx)
@@ -334,7 +334,7 @@ function projectService(project, kind = "owner", methodName = "auraPapers") {
   }
   return async (id, payload, signal) => {
     assert.equal(id, "alpha")
-    const value = await service[methodName]({workspaceRoot: project}, payload, signal)
+    const value = await service[methodName]({workspaceRoot: project, sessionId:id}, payload, signal)
     return {ok: true, value}
   }
 }
@@ -635,7 +635,106 @@ test("Study renders notebook cells as text and clears previews on a session chan
   await get('[data-path="test.ipynb"]').onclick()
   assert.equal(get("#preview img"), null)
   assert.equal(get("#preview script"), null)
-  assert.match(get("#preview").textContent, /<img src=x>/)
+  assert.equal(get("#preview textarea").value, "<img src=x>")
   select("beta")
   assert.equal(get("#preview").textContent, "")
+})
+
+test("Study runs cells in order, saves results, and restarts without stale variables", async t => {
+  const scratch = mkdtempSync(join(tmpdir(), "aura-cells-"))
+  t.after(() => rmSync(scratch, {recursive:true, force:true}))
+  const project = join(scratch, "Star")
+  execFileSync("python3", [join(root, "aura.py"), "demo", project], {stdio:"ignore"})
+  const read = projectService(project, "owner", "auraStudy")
+  const evaluate = projectService(project, "owner", "auraCell")
+  await assert.rejects(projectService(project, "viewer", "auraCell")("alpha", "{}", new AbortController().signal), /forbidden/)
+  let pending, calls = 0
+  const {open, get, window, dialog} = workspace(t, undefined, "study",
+    (...args) => (pending = read(...args)),
+    undefined, (...args) => { calls++; return evaluate(...args) })
+  open()
+  await pending
+  await settled()
+  await get('[data-path="light-curve.ipynb"]').onclick()
+  assert.equal(calls, 0)
+  window.confirm = () => false
+  await get("#all").onclick()
+  assert.equal(calls, 0)
+  window.confirm = () => true
+  get("#code").click()
+  const code = get("#cells section:last-child textarea")
+  code.value = "sum(hours)"
+  code.oninput()
+  await get("#all").onclick()
+  assert.match(get("#cells section:last-child .output")?.textContent ?? get("footer").textContent, /^15$/)
+  assert.match(get("#kernel").textContent, /\[2\]/)
+  await get("#store").onclick()
+  assert.equal(get("#store").disabled, true)
+  const file = join(project, "light-curve.ipynb")
+  const doc = JSON.parse(readFileSync(file, "utf8"))
+  assert.equal(doc.cells.length, 4)
+  assert.equal(doc.cells[3].execution_count, 2)
+  assert.equal(doc.cells[3].outputs[0].data["text/plain"], "15")
+  assert.ok(doc.cells[3].id)
+  get("#restart").click()
+  await get("#cells section:last-child button").onclick()
+  assert.match(get("#cells section:last-child .output").textContent, /NameError/)
+  code.value = "while True: pass"
+  code.oninput()
+  const task = get("#cells section:last-child button").onclick()
+  assert.equal(get("#interrupt").hidden, false)
+  get("#interrupt").click()
+  await task
+  assert.equal(get("#interrupt").hidden, true)
+  assert.match(get("#kernel").textContent, /Fresh session/)
+  dialog.close()
+})
+
+test("notebook processes isolate two tabs, refuse unconfirmed code and stop on reset", async t => {
+  const project = mkdtempSync(join(tmpdir(), "aura-tabs-"))
+  t.after(() => rmSync(project, {recursive:true, force:true}))
+  const evaluate = projectService(project, "owner", "auraCell")
+  const a = crypto.randomUUID(), b = crypto.randomUUID()
+  const send = async (tab, source, options = {}) => JSON.parse((await evaluate("alpha", JSON.stringify({
+    tab, path:"demo.ipynb", action:"execute", language:"python", previous:0, confirmed:true, source, ...options
+  }), new AbortController().signal)).value)
+  t.after(() => Promise.all([a,b].map(tab => send(tab, "", {action:"reset"}))))
+  assert.match((await send(a, "x = 9", {confirmed:false})).error, /Confirm/)
+  assert.equal((await send(a, "x = 9")).count, 1)
+  assert.match((await send(b, "x")).problem, /NameError/)
+  assert.equal((await send(a, "x + 1", {previous:1})).value, "10")
+  await send(a, "", {action:"reset"})
+  assert.match((await send(a, "x", {previous:2})).error, /closed/)
+})
+
+test("New notebook saves a draft and Run all stops at an error", async t => {
+  const project = mkdtempSync(join(tmpdir(), "aura-new-book-"))
+  t.after(() => rmSync(project, {recursive:true, force:true}))
+  const {open, get, dialog, window} = workspace(t, undefined, "study",
+    projectService(project, "owner", "auraStudy"), undefined, projectService(project, "owner", "auraCell"))
+  open()
+  get("#new-book input").value = "observations"
+  await get("#new-book form").onsubmit({preventDefault() {}})
+  assert.equal(get("#path").textContent, "observations.ipynb")
+  const code = get("#cells textarea")
+  code.value = "1 / 0"
+  code.oninput()
+  get("#code").click()
+  const next = get("#cells section:last-child textarea")
+  next.value = "print('skip')"
+  next.oninput()
+  window.confirm = () => true
+  await get("#all").onclick()
+  assert.match(get("#cells .output").textContent, /ZeroDivisionError/)
+  assert.equal(get("#cells section:last-child .output"), null)
+  await get("#store").onclick()
+  const saved = JSON.parse(readFileSync(join(project, "observations.ipynb"), "utf8"))
+  assert.equal(saved.cells[0].outputs[0].output_type, "error")
+  assert.equal(saved.cells[1].execution_count, null)
+  get("#clear").click()
+  await get("#store").onclick()
+  const cleared = JSON.parse(readFileSync(join(project, "observations.ipynb"), "utf8"))
+  assert.deepEqual(cleared.cells[0].outputs, [])
+  assert.equal(cleared.cells[0].source, "1 / 0")
+  dialog.close()
 })

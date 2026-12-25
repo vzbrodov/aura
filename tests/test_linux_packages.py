@@ -63,6 +63,13 @@ class LinuxPackages(unittest.TestCase):
 
         image = request("study.py", {"action": "open", "path": "data/stars.fits"})
         self.assertEqual(image["width"], 96)
+        self.assertTrue((helpers / "cells.jl").is_file())
+        output = subprocess.check_output(
+            ["python3", "-I", "-u", helpers / "cells.py"],
+            cwd=study,
+            input=b"eCA9IDM=\neCAqIDQ=\n",
+        )
+        self.assertEqual(output.splitlines()[1].split(b"\t")[2], b"MTI=")
         notebook = request("study.py", {"action": "open", "path": "light-curve.ipynb"})
         self.assertEqual(len(notebook["cells"]), 3)
         script = "src/period.py"

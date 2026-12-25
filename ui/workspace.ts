@@ -5,6 +5,7 @@
     const unsubscribe = current.subscribe(() => {
       const next = current.getSnapshot().key
       if (next === session) return
+      window.dispatchEvent(new Event('aura:leave-session'))
       session = next
       window.dispatchEvent(new Event('aura:session-changed'))
     })
@@ -15,8 +16,8 @@
       const files = ctx.remote.workspaceFiles
       const path = event.type === 'aura:read-papers' ? '.aura/papers.json' : '.aura/runs.json'
       const id = session as Parameters<typeof files.readBytes>[0]
-      if (event.type === 'aura:study' || event.type === 'aura:manage-papers' || event.type === 'aura:run') {
-        const method = event.type === 'aura:study' ? 'auraStudy' : event.type === 'aura:run' ? 'auraRun' : 'auraPapers'
+      if (event.type === 'aura:study' || event.type === 'aura:manage-papers' || event.type === 'aura:run' || event.type === 'aura:cell') {
+        const method = event.type === 'aura:cell' ? 'auraCell' : event.type === 'aura:study' ? 'auraStudy' : event.type === 'aura:run' ? 'auraRun' : 'auraPapers'
         request.session = String(session)
         if (typeof request.payload !== 'string' || typeof files[method] !== 'function') return
         const response = files[method](id, request.payload, request.signal)
@@ -39,12 +40,15 @@
     window.addEventListener('aura:manage-papers', read)
     window.addEventListener('aura:study', read)
     window.addEventListener('aura:run', read)
+    window.addEventListener('aura:cell', read)
     return () => {
+      window.dispatchEvent(new Event('aura:leave-session'))
       window.removeEventListener('aura:read-runs', read)
       window.removeEventListener('aura:read-papers', read)
       window.removeEventListener('aura:manage-papers', read)
       window.removeEventListener('aura:study', read)
       window.removeEventListener('aura:run', read)
+      window.removeEventListener('aura:cell', read)
       unsubscribe()
       window.dispatchEvent(new Event('aura:session-changed'))
     }

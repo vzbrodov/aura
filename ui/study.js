@@ -48,6 +48,14 @@
       .axes{margin-top:14px}.axes label{flex:1;min-width:90px}
       svg{width:100%;display:block;overflow:visible}
       pre{white-space:pre-wrap;overflow-wrap:anywhere;user-select:all;font:13px/1.55 ui-monospace,monospace}
+      #new-book{margin:8px 0}#new-book form{padding:5px}
+      .book-tools{padding:10px 0;gap:6px}.book-tools select{width:auto;margin:0}
+      #preview > nav:first-child{position:sticky;top:-16px;background:var(--sky);z-index:1}
+      #preview #store:not(:disabled){color:var(--sky);background:var(--accent)}
+      #preview section nav{justify-content:space-between;margin-bottom:6px}
+      #preview section textarea{resize:vertical;min-height:70px;white-space:pre-wrap;overflow-wrap:anywhere}
+      #preview section img{display:block;max-width:100%;background:white;margin:8px 0;border-radius:4px}
+      #preview section[data-running]{border-left:3px solid var(--accent);padding-left:10px}
       #preview section{padding:12px 0;border-bottom:1px solid var(--line)}
       #preview section pre{margin:5px 0 10px}#preview .output,#log{background:var(--paper);border-radius:7px;padding:10px}
       #preview canvas{display:block;width:100%;max-width:min(100%,var(--image-width,100%));height:auto;
@@ -71,6 +79,11 @@
         </header>
         <div class="layout">
           <aside><div class="bar"><h2>Project files</h2><button id="refresh">Refresh</button></div>
+            <details id="new-book"><summary>New notebook</summary>
+              <form><label>Name<input required placeholder="analysis" maxlength="150"></label>
+              <label>Language<select><option value="python">Python</option><option value="julia">Julia</option></select></label>
+              <button type="submit">Create</button></form>
+            </details>
             <div id="tree"></div>
           </aside>
           <main>
@@ -118,7 +131,7 @@
   const get = s => root.querySelector(s)
   const dialog = get("dialog"), editor = get("#editor textarea"), role = get("#role")
   const drafts = new Map()
-  let session, scope, active, saved, revision, loading, saving, table, running
+  let session, scope, active, saved, revision, loading, saving, table, running, notebook
   const status = (text, error = false) => {
     get("footer").textContent = text
     get("footer").toggleAttribute("data-error", error)
@@ -194,14 +207,35 @@
       if (!path) status("Local project · Select a file")
     })
   }
+  get("#new-book form").onsubmit = async event => {
+    event.preventDefault()
+    if (saving || loading || running || notebook?.busy()) return
+    const name = get("#new-book input").value.trim()
+    if (!name) return status("Enter a notebook name.", true)
+    const path = /\.ipynb$/i.test(name) ? name : name + ".ipynb"
+    const owner = scope
+    const submit = get("#new-book button")
+    submit.disabled = true
+    let created = false
+    await request({action:"create", path, language:get("#new-book select").value}, () => { created = true })
+    submit.disabled = false
+    if (!created || owner !== scope) return
+    get("#new-book").open = false
+    get("#new-book input").value = ""
+    await folder("", get("#tree"))
+    if (owner === scope) await open(path)
+  }
   function open(path, reload = false, options = {}) {
-    if (running || loading || saving || (active === path && !reload)) return
-    if (reload && dirty() && !window.confirm("Discard your edits and reload this file?")) return
+    if (notebook?.busy() || running || loading || saving || (active === path && !reload)) return
+    if (reload && drafts.has(key()) && !window.confirm("Discard your edits and reload this file?")) return
     const owner = scope
     loading = true
+    get("#preview").inert = true
     sync()
     status("Opening file…")
     return request({action: "open", path, ...options}, result => {
+      notebook?.dispose()
+      notebook = undefined
       active = path
       for (const button of root.querySelectorAll("#tree button")) {
         if (button.dataset.path === path) button.setAttribute("aria-current", "true")
@@ -224,17 +258,30 @@
       get("#args").value = ""
       editor.value = result.text || ""
       saved = editor.value
-      if (draft) editor.value = draft.text
-      revision = draft && editor.value !== saved ? draft.revision : result.revision
+      if (draft && !draft.book) editor.value = draft.text
+      revision = result.kind ? undefined : draft && editor.value !== saved ? draft.revision : result.revision
       status(draft ? "Restored edits from this session. Save before leaving the app." : "Opened " + path)
       if (draft && draft.revision !== result.revision) status("This file changed on disk. Copy your edits before reloading.", true)
       get("#log").hidden = true
       get("#log").textContent = ""
-      renderPreview(get("#preview"), result, (hdu, plane) => open(path, true, {hdu, plane}))
+      if (result.kind === "notebook") {
+        const draftKey = key()
+        notebook = mountNotebook(get("#preview"), draft?.book || result, {
+          path, status, save:request,
+          draft(book) {
+            if (book) drafts.set(draftKey, {book, revision:book.revision})
+            else drafts.delete(draftKey)
+            markDrafts()
+          },
+          busy(value) {
+            for (const id of ["#revert", "#close", "#papers", "#runs"]) get(id).disabled = value
+          }
+        })
+      } else renderPreview(get("#preview"), result, (hdu, plane) => open(path, true, {hdu, plane}))
       if (table) setupPlot()
       updateRequest()
       command()
-    }).finally(() => { if (owner === scope) { loading = false; sync() } })
+    }).finally(() => { if (owner === scope) { loading = false; get("#preview").inert = false; sync() } })
   }
   function save() {
     if (!dirty() || loading || saving) return
@@ -260,10 +307,14 @@
   get("#revert").onclick = () => open(active, true)
   get("#refresh").onclick = () => folder("", get("#tree"))
   function reset() {
+    notebook?.dispose()
+    notebook = undefined
     running?.abort()
     running = undefined
     scope?.abort()
     scope = new AbortController()
+    get("#new-book").open = false
+    get("#new-book form").reset()
     session = active = revision = table = undefined
     loading = saving = false
     saved = editor.value = get("#input").value = get("#args").value = get("#period").value = ""
@@ -279,12 +330,13 @@
     dialog.showModal()
     reset()
   })
+  window.addEventListener("aura:leave-session", () => { notebook?.dispose(); notebook = undefined })
   window.addEventListener("aura:session-changed", reset)
   window.addEventListener("beforeunload", event => {
     if (drafts.size) { event.preventDefault(); event.returnValue = true }
   })
   dialog.onclose = () => { if (!dialog.open) reset() }
-  dialog.oncancel = event => { if (saving || running) event.preventDefault() }
+  dialog.oncancel = event => { if (saving || running || notebook?.busy()) event.preventDefault() }
   get("#close").onclick = () => { if (!saving) dialog.close() }
   for (const target of ["papers", "runs"]) get("#" + target).onclick = () => {
     if (saving) return

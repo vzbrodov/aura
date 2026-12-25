@@ -1,6 +1,5 @@
-"""Bounded read-only previews for FITS images and Jupyter notebooks."""
+"""Bounded read-only previews for FITS images."""
 
-import json
 import math
 import struct
 
@@ -131,58 +130,3 @@ def fits(stream, size, message):
             samples(stream, fields, width, height, unit["bitpix"], plane), plane=plane
         )
     return result
-
-
-def lines(value):
-    if isinstance(value, str):
-        return value
-    if isinstance(value, list) and all(isinstance(line, str) for line in value):
-        return "".join(value)
-    raise ValueError("Invalid notebook text.")
-
-
-def notebook(stream):
-    raw = stream.read(4 * 1024 * 1024 + 1)
-    if len(raw) > 4 * 1024 * 1024:
-        raise ValueError("Choose a notebook up to 4 MiB.")
-    doc = json.loads(raw.decode("utf-8-sig"))
-    if (
-        not isinstance(doc, dict)
-        or doc.get("nbformat") != 4
-        or not isinstance(doc.get("cells"), list)
-    ):
-        raise ValueError("Choose a Jupyter notebook in format 4.")
-    cells = []
-    remaining = 256 * 1024
-    for cell in doc["cells"]:
-        if not isinstance(cell, dict) or cell.get("cell_type") not in (
-            "markdown",
-            "code",
-            "raw",
-        ):
-            raise ValueError("Invalid notebook cell.")
-        source = lines(cell.get("source", ""))
-        outputs = []
-        for output in cell.get("outputs", []):
-            if not isinstance(output, dict):
-                raise TypeError("Invalid notebook output.")
-            kind = output.get("output_type")
-            data = output.get("data", {})
-            if kind == "stream":
-                outputs.append(lines(output.get("text", "")))
-            elif kind == "error":
-                outputs.append(
-                    str(output.get("ename", "Error"))
-                    + ": "
-                    + str(output.get("evalue", ""))
-                )
-            elif isinstance(data, dict) and "text/plain" in data:
-                outputs.append(lines(data["text/plain"]))
-            else:
-                outputs.append("[Rich output hidden]")
-        output = "\n".join(outputs)
-        remaining -= len(source) + len(output)
-        if remaining < 0 or len(cells) >= 1000:
-            raise ValueError("Choose a shorter notebook for this preview.")
-        cells.append({"type": cell["cell_type"], "source": source, "output": output})
-    return {"kind": "notebook", "cells": cells}

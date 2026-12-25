@@ -201,6 +201,7 @@ def add_project_service(tree):
     scripts = ROOT / "scripts"
     method = (scripts / "project-methods.ts").read_text(encoding="utf-8")
     host = (scripts / "project-host.ts").read_text(encoding="utf-8")
+    host += "\n" + (scripts / "notebook-host.ts").read_text(encoding="utf-8")
     program = (ROOT / "aura_papers.py").read_text(encoding="utf-8")
     config = source.parent / "tsconfig.host.json"
     settings = json.loads(config.read_text(encoding="utf-8"))
@@ -218,7 +219,7 @@ def add_project_service(tree):
     policy.write_text(
         rules.replace(
             rule,
-            "  'workspaceFiles/auraRun': 'owner-only',\n  'workspaceFiles/auraStudy': 'owner-only',\n  'workspaceFiles/auraPapers': 'owner-only',\n"
+            "  'workspaceFiles/auraCell': 'owner-only',\n  'workspaceFiles/auraRun': 'owner-only',\n  'workspaceFiles/auraStudy': 'owner-only',\n  'workspaceFiles/auraPapers': 'owner-only',\n"
             + rule,
         ),
         encoding="utf-8",
@@ -279,6 +280,8 @@ def add_research_panel(tree):
     names = {key: role["name"] for key, role in roles.items()}
     study = (
         (ROOT / "ui/study-preview.js").read_text(encoding="utf-8")
+        + "\n"
+        + (ROOT / "ui/notebook.js").read_text(encoding="utf-8")
         + "\n"
         + (ROOT / "ui/study.js").read_text(encoding="utf-8")
     )

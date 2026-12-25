@@ -9,19 +9,6 @@ function renderPreview(panel, data, select) {
     parent.append(node)
     return node
   }
-  if (data.kind === "notebook") {
-    add(panel, "p", data.cells.length + " cells · Read-only · Saved text output only")
-    data.cells.forEach((cell, i) => {
-      const box = add(panel, "section")
-      add(box, "small", (i + 1) + " · " + cell.type)
-      add(box, "pre", cell.source)
-      if (cell.output) {
-        add(box, "small", "Saved output")
-        add(box, "pre", cell.output).className = "output"
-      }
-    })
-    return
-  }
   const bar = add(panel, "div")
   bar.className = "axes"
   const hdu = add(add(bar, "label", "FITS extension (HDU)"), "select")

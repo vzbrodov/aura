@@ -105,13 +105,49 @@ samples pixels at the step shown below the image. Brightness uses the
 1st and 99th percentiles of the sample when they differ. Use the original
 file for measurements. Tables and other unsupported HDUs show headers only.
 
-### Read a Jupyter notebook
+### Run notebook cells
 
-Open `light-curve.ipynb` to see how the demo finds the brightest hours.
-Study shows each cell and its saved text output. The notebook is read-only.
-Study does not run cells or display HTML. Use Jupyter to edit and run them.
-The preview accepts version 4 notebooks up to 4 MiB, with at most 1,000
-cells and 262,144 characters of source and output.
+In **Study**, open `light-curve.ipynb` or select **New notebook**. Enter
+a name and choose Python or Julia. Opening a notebook does not run code.
+
+1. In the demo, select **Run all**. Check the code before you confirm.
+   Cells run with your permissions on the project host. AURA asks once
+   per session. It stops at the first error.
+2. Select **+ Code**, type `sum(hours)` and press Shift+Enter. The result
+   is `15`. This cell uses the peak hours from the previous cell.
+3. Use **+ Markdown** for notes. Select **Save notebook** or press Ctrl+S
+   or Cmd+S inside a cell to save the code, notes and results.
+   To remove saved results, choose **Clear outputs** and save again.
+
+Each open notebook has its own interpreter. **Restart** clears the variables
+and keeps the output on screen. **Stop and reset** ends a running cell and
+clears the variables. The session also ends when you leave the notebook
+or after 20 minutes of inactivity. Run earlier cells again to restore state.
+
+Python uses `.venv/bin/python` in the project if available. Otherwise it
+uses the system Python. Julia must be on your PATH and runs with
+`--project=.`. Both start in the project folder. Study runs ordinary
+Python or Julia code. It does not use a Jupyter server, IPython commands
+such as `%time`, or interactive widgets.
+
+To plot the demo data, install Matplotlib in the project environment.
+After running the first code cell, try this in a new Python cell.
+
+```python
+import matplotlib.pyplot as plt
+
+plt.plot([float(row["hour"]) for row in rows],
+         [float(row["flux"]) for row in rows], "o-")
+plt.xlabel("Hour")
+plt.ylabel("Flux")
+plt.show()
+```
+
+Study displays text and PNG plots. Julia can show a plot when the last
+expression returns an object with a PNG display method. HTML stays hidden.
+The editor accepts version 4 notebooks up to 4 MiB, with up to 1,000 cells
+and 262,144 characters of source and text output. Cell results are saved
+in the notebook. Use a script for a separate record in **Research runs**.
 
 ## Use your own files
 
