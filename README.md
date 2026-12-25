@@ -184,6 +184,32 @@ To test a change in the code or data, start a new run with `run`.
 AURA only checks the files it recorded. It cannot tell if you changed an
 unlisted file or installed a different package outside the project.
 
+## Ask a science agent
+
+Open your project folder in the desktop or web app. Start a session in
+**Standard mode** and choose an AI model. Ask for a specialist by name.
+You can also choose a single role from the mode menu in a new session.
+
+| Role | Example request |
+| --- | --- |
+| Literature researcher (`aura-literature`) | Which papers in my library discuss gaps in light curves? Give me their citation keys. |
+| Python and Julia programmer (`aura-code`) | Write a Julia test for missing values in the flux column. Show me how to run it. |
+| Hypothesis critic (`aura-critic`) | Could the times of our observations explain the four-hour signal? Suggest a test. |
+| Reproducibility reviewer (`aura-repro`) | Compare the last two runs. Which files and settings do I need to repeat them? |
+
+To review the light curve example, open **Research runs** and choose two
+different runs that finished successfully. Open **Review with two agents**
+and click **Copy request**. Paste it into Standard mode in the same project.
+You can add your question before you send it. The request asks the critic
+and the reproducibility reviewer to check the same two runs independently.
+
+Copying the request only puts text on your clipboard. When you send it,
+your AI provider may receive project content that the agents read.
+The critic and reviewer can only read and search files. The programmer can
+also edit files. The literature researcher can search the web when a search
+service is available. None of these four roles has a terminal. Standard
+mode has its own tools and permissions.
+
 ## Build the apps
 
 Use Git and Node.js 24.22.3 or later in the 24.x series, or Node.js 26.13.1

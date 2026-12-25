@@ -27,6 +27,7 @@ test("the report compares a repeat with its original run", t => {
   window.eval(readFileSync(join(root, "ui/research.js"), "utf8"))
   const panel = window.document.querySelector("main").shadowRoot
   const get = selector => panel.querySelector(selector)
+  assert.equal(get("#review").hidden, true)
   assert.equal(get("#a").value, first)
   assert.match(get("#check").textContent, /same output/)
   assert.equal(panel.querySelectorAll("[data-metric]").length, 2)
@@ -101,6 +102,96 @@ function response(project, ids) {
   const data = Buffer.from(JSON.stringify({schema: "aura.runs.v1", project, runs}))
   return {ok: true, value: {data, eof: true}}
 }
+
+test("Standard delegates to four science presets with separate tool lists", () => {
+  const yaml = createRequire(join(app, "package.json"))("js-yaml")
+  // Inspect the packaged configuration without evaluating host expressions.
+  const schema = yaml.DEFAULT_SCHEMA.extend([new yaml.Type("tag:yaml.org,2002:js", {kind: "scalar"})])
+  const bundle = join(app, "packages/bundle/web-app")
+  const manifest = JSON.parse(readFileSync(join(bundle, "package.json"), "utf8"))
+  const file = "./presets/standard.patch.yml"
+  assert.ok(manifest.dsh.bundle.patch.includes(file))
+  assert.ok(manifest.files.includes(file.slice(2)))
+  const [{insert}] = yaml.load(readFileSync(join(bundle, file), "utf8"), {schema})
+  const [parent, ...children] = insert.map(row => row.config)
+  const plugin = (role, id) => role.plugins.find(row => row.id === id)?.config
+  const spawn = plugin(parent, "tool-subagent")
+  assert.equal(spawn.provider, "spawn")
+  assert.equal(plugin(parent, "tool-subagent-fork").allowedAgentPresets, undefined)
+  const read = ["read", "read_image", "glob", "grep"]
+  const expected = {
+    "aura-literature": [...read, "web_search"],
+    "aura-code": [...read, "write", "edit", "apply_patch"],
+    "aura-critic": read,
+    "aura-repro": read
+  }
+  assert.deepEqual(spawn.allowedAgentPresets, Object.keys(expected))
+  assert.deepEqual(children.map(role => role.id), spawn.allowedAgentPresets)
+  for (const role of children) {
+    assert.ok(plugin(parent, "persona").prefix.includes(role.id))
+    assert.ok(plugin(role, "persona").prefix.includes(role.name))
+    assert.deepEqual(plugin(role, "tool-registry-native").allow, expected[role.id])
+    const edit = role.id === "aura-code"
+    assert.deepEqual(plugin(role, "tool-fs"), {write: edit, edit, applyPatch: edit})
+    assert.deepEqual(plugin(role, "tool-web"),
+      role.id === "aura-literature" ? {search: true, fetch: false} : undefined)
+    assert.ok(role.plugins.every(row => row.name.endsWith("/dsh-" + row.id)))
+  }
+})
+
+test("review uses only selected light curve IDs and never sends a chat message", async t => {
+  const scratch = mkdtempSync(join(tmpdir(), "aura-review-"))
+  t.after(() => rmSync(scratch, { recursive: true, force: true }))
+  const folder = join(scratch, "Star")
+  execFileSync("python3", [join(root, "aura.py"), "demo", folder], {stdio: "ignore"})
+  const data = readFileSync(join(folder, ".aura/runs.json"))
+  const {runs} = JSON.parse(data)
+  const {open, get, window, select} = workspace(t, async id => {
+    if (id === "alpha") return {ok: true, value: {data, eof: true}}
+    if (id === "beta") return response("Beta", ["../../private", runs[0].id])
+    const failed = JSON.parse(data)
+    failed.runs[0].status = "failed"
+    return {ok: true, value: {data: Buffer.from(JSON.stringify(failed)), eof: true}}
+  })
+  let copied
+  window.navigator.clipboard = {writeText: async text => { copied = text }}
+  open()
+  await settled()
+  assert.equal(get("#review").hidden, false)
+  assert.equal(copied, undefined)
+  get("#review").open = true
+  get("#copy-request").click()
+  await settled()
+  assert.equal(copied, get("#request").textContent)
+  assert.ok(copied.includes(runs[1].id + " and " + runs[0].id))
+  assert.match(copied, /aura-critic.*aura-repro/)
+  assert.doesNotMatch(copied, /flux.csv|period.py|Star/)
+  get("#a").selectedIndex = 0
+  get("#a").dispatchEvent(new window.Event("change"))
+  assert.equal(get("#review").hidden, true)
+  assert.equal(get("#request").textContent, "")
+  get("#b").selectedIndex = 1
+  get("#b").dispatchEvent(new window.Event("change"))
+  assert.ok(get("#request").textContent.includes(runs[0].id + " and " + runs[1].id))
+  window.navigator.clipboard = undefined
+  get("#copy-request").click()
+  await settled()
+  assert.match(get("#copy-status").textContent, /by hand/)
+  select("beta")
+  assert.equal(get("#request").textContent, "")
+  await settled()
+  assert.equal(get("#review").hidden, true)
+  assert.equal(get("#request").textContent, "")
+  select("failed")
+  await settled()
+  assert.match(get("#check").textContent, /did not finish/)
+  assert.equal(get("#review").hidden, true)
+  const file = get("input")
+  Object.defineProperty(file, "files", {value: [{text: async () => data.toString()}]})
+  await file.onchange()
+  assert.match(get("#summary").textContent, /Local file/)
+  assert.equal(get("#review").hidden, true)
+})
 
 test("workspace refresh reads the current index and includes new runs", async t => {
   const ids = []

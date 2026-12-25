@@ -63,3 +63,8 @@ jobs:
           test -s build/harness/apps/web/dist/index.html
           test -s build/harness/apps/desktop/lib/main.js
           grep -Fq 'AURA' build/harness/apps/web/dist/index.html
+      - name: Check science agents in the built host
+        working-directory: build/harness
+        run: |
+          cat apps/cli/tests/web-agent-presets.e2e.ts ../../tests/agents.ts > apps/cli/tests/aura-agents.e2e.ts
+          pnpm run test:e2e apps/cli/tests/aura-agents.e2e.ts -t 'AURA science agents'

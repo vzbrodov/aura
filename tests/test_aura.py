@@ -202,7 +202,10 @@ class ScienceProject(unittest.TestCase):
         )
         for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
             (tree / name).write_text("upstream")
-        with patch.object(harness, "add_research_panel"):
+        with (
+            patch.object(harness, "add_research_panel"),
+            patch.object(harness, "add_science_agents"),
+        ):
             harness.apply_aura(tree)
         for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
             self.assertEqual((tree / name).read_text(), "upstream")
@@ -241,6 +244,7 @@ class ScienceProject(unittest.TestCase):
             "apps/desktop/renderer/assets/welcome-brand.svg",
             "apps/desktop/resources/icon.svg",
             "packages/api/workspace-files/src/index.ts",
+            "packages/bundle/web-app/presets/standard.patch.yml",
             "packages/api/workspace-files/tsconfig.host.json",
             "packages/experimental/liveshare/src/endpoint-classification.ts",
             client + "ui-primitives/src/client/FishLogo.tsx",

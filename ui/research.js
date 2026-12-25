@@ -42,6 +42,10 @@
       #notice,[data-caution]{color:var(--change)}footer{font-size:.8125rem;overflow-wrap:anywhere}
       #check{margin:18px 0 0;border-left:3px solid var(--signal);padding:3px 12px}
       #check[data-caution]{border-color:var(--change)}
+      #review summary{color:var(--signal);width:fit-content}
+      #request{padding:12px;background:var(--paper);border-radius:6px;color:var(--ink);
+        font-size:14px;overflow-wrap:anywhere;user-select:all;margin:4px 0 12px}
+      #review small{display:block;margin-top:8px}
       [data-single] label:last-child,[data-single] tr>:last-child{display:none}
       [data-single] th:first-child{width:38%}
       details{margin-top:14px}summary{cursor:pointer;color:var(--dim);padding:8px 0}
@@ -70,11 +74,17 @@
         <label>Run B<select id="b"></select><span class="run-id" id="id-b"></span></label>
       </section>
       <div id="check" role="status" hidden></div>
+      <details id="review" hidden>
+        <summary>Review with two agents</summary>
+        <p id="request"></p>
+        <button id="copy-request">Copy request</button>
+        <small role="status" id="copy-status"></small>
+      </details>
       <table id="results" hidden aria-label="Run details">
         <thead><tr><th>Field</th><th>Run A</th><th>Run B</th></tr></thead>
         <tbody></tbody>
       </table>
-      <details hidden><summary>Check source and file hashes</summary>
+      <details id="files" hidden><summary>Check source and file hashes</summary>
         <table aria-label="File hashes"><thead><tr><th>SHA-256</th><th>Run A</th><th>Run B</th></tr></thead>
           <tbody id="hashes"></tbody></table>
       </details>
@@ -113,8 +123,32 @@
     ...Object.entries(run.files).map(([key, value]) => ["File · " + key, value])
   ])
 
-  function compare() {
+  const request = get("#request"), copyStatus = get("#copy-status")
+  get("#copy-request").onclick = async () => {
+    const text = request.textContent
+    if (!text) return
+    try {
+      await navigator.clipboard.writeText(text)
+      if (text === request.textContent) copyStatus.textContent = "Copied. Paste it in this project's Standard chat."
+    } catch {
+      if (text === request.textContent) copyStatus.textContent = "Select the request above and copy it by hand."
+    }
+  }
+
+  function compare(workspace) {
     const first = runs[a.selectedIndex], second = runs[b.selectedIndex]
+    const canReview = workspace && first.id !== second.id && [first, second].every(run =>
+      run.status === "done" && /^\d{8}T\d{12}Z-[a-f0-9]{8}$/.test(run.id))
+    get("#review").hidden = !canReview
+    if (!canReview) get("#review").open = false
+    request.textContent = canReview ?
+      `Compare runs ${first.id} and ${second.id} in .aura/runs/. ` +
+      "Use two separate subagents. Ask aura-critic to test the claim against the data and suggest another explanation. " +
+      "Ask aura-repro to check what changed and what is needed to repeat the runs. " +
+      "Give both agents the two run IDs. Wait for both reports, cite the files and explain any disagreement. " +
+      "Read files only. Do not run code, edit files or search the web." : ""
+    copyStatus.textContent = canReview ?
+      "Paste this into Standard chat. Check it before you send it to your AI provider." : ""
     get("#id-a").textContent = first.id
     get("#id-b").textContent = second.id
     const left = fields(first), right = fields(second)
@@ -182,8 +216,8 @@
     get("section").hidden = get("table").hidden = !runs.length
     get("article").toggleAttribute("data-single", runs.length === 1)
     get("#check").hidden = runs.length < 2
-    get("details").hidden = !runs.length
-    get("details").open = false
+    get("#files").hidden = !runs.length
+    get("#files").open = false
     for (const select of [a, b]) {
       select.replaceChildren()
       for (const run of runs) {
@@ -194,7 +228,7 @@
       select.disabled = runs.length < 2
       select.onchange = () => {
         if (select === a && workspace) baseline = a.value
-        compare()
+        compare(workspace)
       }
     }
     if (!runs.length) {
@@ -206,7 +240,7 @@
     if (saved >= 0) baseline = preferred
     a.selectedIndex = saved >= 0 ? saved : parent > 0 ? parent : Math.min(1, runs.length - 1)
     b.selectedIndex = 0
-    compare()
+    compare(workspace)
   }
 
   function clearPanel() {
@@ -214,7 +248,8 @@
     pending = undefined
     baseline = undefined
     runs = []
-    for (const node of root.querySelectorAll("select, tbody, .run-id, #notice, #check, footer")) {
+    get("#review").open = false
+    for (const node of root.querySelectorAll("select, tbody, .run-id, #notice, #check, #request, #copy-status, footer")) {
       node.replaceChildren()
     }
     for (const node of root.querySelectorAll("section, #results, details, #notice, #check")) node.hidden = true
