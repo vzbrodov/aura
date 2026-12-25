@@ -8,7 +8,12 @@
     return this.auraRequest(workspaceFileScope, 'study', payload, signal)
   }
 
-  private async auraRequest(scope: WorkspaceFileScope, service: 'study' | 'papers', payload: string, signal: AbortSignal): Promise<string> {
+  @Remote
+  async auraRun(workspaceFileScope: WorkspaceFileScope, payload: string, signal: AbortSignal): Promise<string> {
+    return this.auraRequest(workspaceFileScope, 'run', payload, signal)
+  }
+
+  private async auraRequest(scope: WorkspaceFileScope, service: 'study' | 'papers' | 'run', payload: string, signal: AbortSignal): Promise<string> {
     if (this.ctx.invocation?.peer.principal.kind !== 'owner') {
       throw new RemoteError('gateway/forbidden', 'Only the owner can use this project service.', {})
     }

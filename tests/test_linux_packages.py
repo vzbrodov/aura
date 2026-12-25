@@ -1,3 +1,4 @@
+import json
 import shutil
 import subprocess
 import tempfile
@@ -49,6 +50,35 @@ class LinuxPackages(unittest.TestCase):
         self.assertEqual(len(list((study / ".aura/runs").iterdir())), 2)
         self.assertTrue((study / ".dsh/skills/check-result/SKILL.md").is_file())
         self.assertTrue((study / "src/period.jl").is_file())
+        helpers = installed / "scripts"
+
+        def request(helper, payload):
+            return json.loads(
+                subprocess.check_output(
+                    ["python3", "-I", "-S", "-B", helpers / helper],
+                    input=json.dumps(payload).encode(),
+                    cwd=study,
+                )
+            )
+
+        image = request("study.py", {"action": "open", "path": "data/stars.fits"})
+        self.assertEqual(image["width"], 96)
+        notebook = request("study.py", {"action": "open", "path": "light-curve.ipynb"})
+        self.assertEqual(len(notebook["cells"]), 3)
+        script = "src/period.py"
+        source = request("study.py", {"action": "open", "path": script})
+        result = request(
+            "launch.py",
+            {
+                "path": script,
+                "args": ["5"],
+                "confirmed": True,
+                "revision": source["revision"],
+                "input": "data/flux.csv",
+            },
+        )
+        self.assertEqual(result["status"], "done")
+        self.assertEqual(json.loads(result["stdout"])["period_h"], 5)
         command = [root / "usr/bin/aura-run", "papers", study]
         subprocess.run([*command, "add", "Test study"], check=True, capture_output=True)
         self.assertIn(b"Test study", subprocess.check_output([*command, "bibtex"]))

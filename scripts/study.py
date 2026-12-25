@@ -10,6 +10,10 @@ import secrets
 import stat
 import sys
 from contextlib import contextmanager
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import preview
 
 EDIT = (".py", ".jl", ".md")
 TABLE = (".csv", ".tsv")
@@ -52,7 +56,7 @@ def listing(folder):
             if item.is_dir(follow_symlinks=False):
                 kind = "folder"
             elif item.is_file(follow_symlinks=False) and name.lower().endswith(
-                EDIT + TABLE
+                EDIT + TABLE + preview.FITS + preview.NOTEBOOK
             ):
                 kind = "table" if name.lower().endswith(TABLE) else "text"
             else:
@@ -156,7 +160,7 @@ def handle(message):
             return listing(folder)
     if (
         not parts
-        or not path.lower().endswith(EDIT + TABLE)
+        or not path.lower().endswith(EDIT + TABLE + preview.FITS + preview.NOTEBOOK)
         or action not in ("open", "save")
     ):
         raise ValueError("Choose a supported file.")
@@ -164,6 +168,17 @@ def handle(message):
     with directory(parts) as folder:
         if action == "save":
             fcntl.flock(folder, fcntl.LOCK_EX)
+        if name.lower().endswith(preview.FITS + preview.NOTEBOOK):
+            if action != "open":
+                raise ValueError("Previews are read-only.")
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+            with os.fdopen(os.open(name, flags, dir_fd=folder), "rb") as stream:
+                info = os.fstat(stream.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    raise ValueError("Choose a regular file with no links.")
+                if name.lower().endswith(preview.FITS):
+                    return preview.fits(stream, info.st_size, message)
+                return preview.notebook(stream)
         raw, info = read(folder, name)
         text = raw.decode("utf-8-sig")
         revision = file_revision(folder, name, raw)
@@ -181,7 +196,7 @@ def handle(message):
 if __name__ == "__main__":
     try:
         reply = handle(json.load(sys.stdin))
-    except (UnicodeError, csv.Error):
+    except (UnicodeError, csv.Error, RecursionError, OverflowError):
         reply = {"error": "Check the file format and UTF-8 encoding."}
     except (TypeError, ValueError) as error:
         reply = {"error": str(error)}

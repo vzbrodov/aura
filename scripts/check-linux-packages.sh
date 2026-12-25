@@ -25,6 +25,11 @@ for root in "$scratch/deb" "$scratch/rpm"; do
   desktop-file-validate "$root/usr/share/applications/aura.desktop"
   "$root/usr/bin/aura-run" demo "$root/study"
   test -s "$root/study/.aura/report.html"
+  test -s "$root/study/light-curve.ipynb"
+  test -s "$root/study/data/stars.fits"
+  test -s "$root/opt/aura/scripts/launch.py"
+  (cd "$root/study" && python3 -I -S -B "$root/opt/aura/scripts/study.py" <<<'{"action":"open","path":"data/stars.fits"}') |
+    python3 -c 'import json, sys; assert json.load(sys.stdin)["width"] == 96'
   "$root/usr/bin/aura-run" papers "$root/study" add "Test paper" --year 2026
   "$root/usr/bin/aura-run" papers "$root/study" bibtex | grep -F 'Test paper'
 done

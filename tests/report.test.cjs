@@ -7,6 +7,7 @@ const { join, resolve } = require("node:path")
 const { test } = require("node:test")
 
 const root = resolve(__dirname, "..")
+process.env.AURA_APP_ROOT = root
 const app = join(root, "build/harness")
 const { JSDOM } = createRequire(join(app, "package.json"))("jsdom")
 
@@ -66,7 +67,7 @@ test("the sidebar works without a workspace", t => {
   assert.equal(dialog.open, false)
 })
 
-function workspace(t, readBytes, module = "research", auraPapers) {
+function workspace(t, readBytes, module = "research", auraPapers, auraRun) {
   const panel = shell(t, module)
   const { window } = panel
   window.TextDecoder = TextDecoder
@@ -81,7 +82,7 @@ function workspace(t, readBytes, module = "research", auraPapers) {
   const ctx = {
     effect(fn) { dispose = fn() },
     uiSession: {adapter: {current}},
-    remote: {workspaceFiles: {readBytes, auraPapers, auraStudy: auraPapers}}
+    remote: {workspaceFiles: {readBytes, auraPapers, auraStudy: auraPapers, auraRun}}
   }
   const register = new window.Function("ctx", stripTypeScriptTypes(reader))
   register(ctx)
@@ -452,8 +453,10 @@ test("Study plots a light curve and edits a script through the owner service", a
   const viewer = projectService(project, "viewer", "auraStudy")
   await assert.rejects(viewer("alpha", "{}", new AbortController().signal), /forbidden/)
   let pending
+  const runner = projectService(project, "owner", "auraRun")
+  await assert.rejects(projectService(project, "viewer", "auraRun")("alpha", "{}", new AbortController().signal), /forbidden/)
   const {open, get, dialog} = workspace(t, undefined, "study",
-    (...args) => (pending = service(...args)))
+    (...args) => (pending = service(...args)), runner)
   open()
   await pending
   await settled()
@@ -492,6 +495,19 @@ test("Study plots a light curve and edits a script through the owner service", a
   const index = JSON.parse(readFileSync(join(project, ".aura/runs.json"), "utf8"))
   assert.equal(index.runs[0].metrics.period_h, 5)
   assert.deepEqual(index.runs[0].inputs, ["data/flux.csv"])
+  get("#run").click()
+  assert.equal(get("#review-run").hidden, false)
+  get("#cancel").click()
+  assert.equal(get("#review-run").hidden, true)
+  assert.equal(readdirSync(join(project, ".aura/runs")).length, 3)
+  get("#run").click()
+  const result = get("#confirm").onclick()
+  assert.equal(get("#run").disabled, true)
+  assert.equal(get("#stop").hidden, false)
+  await result
+  assert.match(get("#log").textContent, /done · Exit 0/)
+  assert.match(get("#log").textContent, /period_h/)
+  assert.equal(readdirSync(join(project, ".aura/runs")).length, 4)
   assert.equal(get("#role").options.length, 4)
   get("#role").value = "aura-code"
   get("#role").onchange()
@@ -499,6 +515,7 @@ test("Study plots a light curve and edits a script through the owner service", a
   editor.value += "\n# test edit\n"
   editor.oninput()
   assert.equal(get("#copy-command").disabled, true)
+  assert.equal(get("#run").disabled, true)
   await get('[data-path="src/period.jl"]').onclick()
   assert.notEqual(editor.value, originalScript)
   await get('[data-path="src/period.py"]').onclick()
@@ -560,4 +577,65 @@ test("Study keeps small time offsets, skips gaps and preserves zero flux", async
   get("#x").value = "1"
   get("#x").onchange()
   assert.equal(get("svg path"), null)
+})
+
+test("Study shows FITS samples from the lower left and reads a notebook without a kernel", async t => {
+  const scratch = mkdtempSync(join(tmpdir(), "aura-previews-"))
+  t.after(() => rmSync(scratch, {recursive:true, force:true}))
+  const project = join(scratch, "Star")
+  execFileSync("python3", [join(root, "aura.py"), "demo", project], {stdio:"ignore"})
+  const read = projectService(project, "owner", "auraStudy")
+  let pending, image
+  const {open, get, window, dialog} = workspace(t, undefined, "study",
+    (...args) => (pending = read(...args)))
+  window.HTMLCanvasElement.prototype.getContext = () => ({
+    createImageData: (w, h) => ({data:new Uint8ClampedArray(w*h*4)}),
+    putImageData: value => { image = value.data }
+  })
+  open()
+  await pending
+  await settled()
+  const data = [...dialog.querySelectorAll("summary")].find(item => item.textContent === "data")
+  data.parentElement.open = true
+  await data.parentElement.ontoggle()
+  await get('[data-path="data/stars.fits"]').onclick()
+  assert.equal(get("#editor").hidden, true)
+  assert.equal(get("#launch").hidden, true)
+  assert.match(get("#preview details").textContent, /Simulated stars/)
+  const canvas = get("#preview canvas")
+  assert.equal(canvas.width, 96)
+  assert.equal(image.length, 96 * 96 * 4)
+  const at = (x,y) => image[((96-y)*96+x-1)*4]
+  assert.ok(at(45,54) > at(67,34) && at(67,34) > at(1,1))
+  canvas.getBoundingClientRect = () => ({left:0, top:0, width:96, height:96})
+  canvas.onpointermove({clientX:44.5, clientY:42.5})
+  assert.match(get("#preview small").textContent, /X 45 · Y 54 · 2500 ADU/)
+  assert.equal(get("#use").hidden, false)
+  get("#use").click()
+  assert.equal(get("#input").value, "data/stars.fits")
+  await get('[data-path="light-curve.ipynb"]').onclick()
+  assert.equal(get("#use").hidden, true)
+  assert.equal(get("#preview canvas"), null)
+  assert.equal(dialog.querySelectorAll("#preview section").length, 3)
+  assert.match(get("#preview .output").textContent, /Peak hours: \[1, 5, 9\]/)
+  assert.equal(get("#save").hidden, true)
+  await get('[data-path="question.md"]').onclick()
+  assert.equal(get("#preview").textContent, "")
+  assert.equal(get("#editor").hidden, false)
+})
+
+test("Study renders notebook cells as text and clears previews on a session change", async t => {
+  const {open, get, select} = workspace(t, undefined, "study", async (id, payload) => ({
+    ok:true, value:JSON.stringify(JSON.parse(payload).action === "list"
+      ? {entries:[{name:"test.ipynb",kind:"text"}]}
+      : {kind:"notebook",cells:[{type:"markdown",source:"<img src=x>",output:"<script>test()</script>"}]})
+  }))
+  open()
+  await settled()
+  await get('[data-path="test.ipynb"]').onclick()
+  assert.equal(get("#preview img"), null)
+  assert.equal(get("#preview script"), null)
+  assert.match(get("#preview").textContent, /<img src=x>/)
+  select("beta")
+  assert.equal(get("#preview").textContent, "")
 })

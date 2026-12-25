@@ -69,14 +69,20 @@ panel on a Linux host with Python 3.
    then clear the field to return to the original times.
 3. Select **Use as run input** and open `src/period.py` or `src/period.jl`.
    Save any edits with Ctrl+S or Cmd+S. Enter `5` in **Arguments**.
-4. Select **Copy command**. Check the command and run it in a terminal
-   in the project folder. It uses `aura-run` from the Linux package.
-   Open **Research runs** to compare the result with the earlier runs.
+4. Select **Run…**. Check the saved script and its arguments, then choose
+   **Run now**. The script runs on the Linux host with your permissions.
+   Only run projects you trust. Use **Stop run** to interrupt a calculation.
+5. Read the output and open **Research runs** to compare results.
+   For the full logs, open `stdout.txt` and `stderr.txt` in the run folder.
+
+Keep Study open in the same session until the run finishes. Changing
+sessions can stop a run. To run from your terminal instead, select
+**Copy command** and paste it in the project folder.
 
 To ask about the open file, choose a role in **Science agents** and copy
 the request into Standard mode. You can edit it before sending it.
 
-Study supports UTF-8 files up to 256 KiB. You can edit Python, Julia and
+For scripts, notes and tables, use UTF-8 files up to 256 KiB. Edit Python, Julia and
 Markdown. CSV and TSV tables are read-only and need a header row. The plot
 accepts up to 10,000 rows and 128 columns. For large values such as Julian
 dates, the axis label shows the starting value to add to the tick marks.
@@ -84,6 +90,28 @@ dates, the axis label shows the starting value to add to the tick marks.
 Unsaved edits stay in the current tab for that session. A dot marks each
 edited file. Save before you close the app. If another program changes a
 file, AURA stops the save. Copy your edits before you click **Reload**.
+
+### Inspect a FITS image
+
+Open `data/stars.fits` in the demo. The image shows two simulated stars.
+Switch between **Linear** and **Asinh** to see how the faint star looks.
+Move over the image to read the pixel value. X and Y start at 1 in the
+lower left. Open **FITS header** to check the source and units. Choose
+**Use as run input** to record the file hash in your next calculation.
+
+Study reads uncompressed FITS files up to 512 MiB. Select a header and
+data unit (HDU) or a plane in a 3D cube. For large images, the preview
+samples pixels at the step shown below the image. Brightness uses the
+1st and 99th percentiles of the sample when they differ. Use the original
+file for measurements. Tables and other unsupported HDUs show headers only.
+
+### Read a Jupyter notebook
+
+Open `light-curve.ipynb` to see how the demo finds the brightest hours.
+Study shows each cell and its saved text output. The notebook is read-only.
+Study does not run cells or display HTML. Use Jupyter to edit and run them.
+The preview accepts version 4 notebooks up to 4 MiB, with at most 1,000
+cells and 262,144 characters of source and output.
 
 ## Use your own files
 

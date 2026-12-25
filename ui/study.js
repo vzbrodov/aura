@@ -48,6 +48,14 @@
       .axes{margin-top:14px}.axes label{flex:1;min-width:90px}
       svg{width:100%;display:block;overflow:visible}
       pre{white-space:pre-wrap;overflow-wrap:anywhere;user-select:all;font:13px/1.55 ui-monospace,monospace}
+      #preview section{padding:12px 0;border-bottom:1px solid var(--line)}
+      #preview section pre{margin:5px 0 10px}#preview .output,#log{background:var(--paper);border-radius:7px;padding:10px}
+      #preview canvas{display:block;width:100%;max-width:min(100%,var(--image-width,100%));height:auto;
+        margin:12px auto;image-rendering:pixelated;cursor:crosshair;background:var(--line)}
+      #preview details{margin-top:14px}#preview details pre{white-space:pre;overflow:auto;font-size:12px}
+      #run:not(:disabled),#confirm{background:var(--accent);color:var(--sky);font-weight:600}
+      #log{max-height:190px;overflow:auto;overflow-wrap:anywhere;border:1px solid var(--line)}
+      #review-run p{color:var(--warn)}
       #request{color:var(--ink);overflow-wrap:anywhere;user-select:all}
       #empty{max-width:400px;margin:12% auto}#empty h2{font-size:1.5rem}
       @media(max-width:930px){article{display:block;height:auto}.layout{grid-template-columns:185px minmax(0,1fr)}
@@ -67,21 +75,22 @@
           </aside>
           <main>
             <div id="empty"><h2>Open a file</h2><p>Choose a Python, Julia or Markdown file to edit.
-              Open a CSV or TSV table to plot two columns.</p></div>
+              Plot a CSV or TSV table, inspect a FITS image or read a Jupyter notebook.</p></div>
             <div class="bar" id="title" hidden><h2 id="path"></h2><button id="revert" hidden>Reload</button>
               <button id="save" hidden disabled>Save</button></div>
             <div id="editor" hidden><small id="state"></small>
               <textarea aria-label="Source editor" spellcheck="false" autocorrect="off" autocapitalize="off" wrap="off"></textarea>
               <small id="cursor"></small>
             </div>
+            <div id="preview" hidden></div>
             <div id="plot" hidden>
               <div class="axes"><label>X axis<select id="x"></select></label><label>Y axis<select id="y"></select></label>
                 <label>Period<input id="period" type="number" min="0" step="any" placeholder="Optional"></label></div>
               <small>Use the same unit as X. Leave the period blank for the original data.</small>
               <svg viewBox="0 0 650 400" role="img"></svg>
               <p id="stats" role="status"></p>
-              <button id="use">Use as run input</button>
             </div>
+            <button id="use" hidden>Use as run input</button>
           </main>
           <aside>
             <h2>Science agents</h2>
@@ -89,11 +98,17 @@
             <p id="request"></p><button id="copy">Copy request</button>
             <p>Paste into Standard mode in this project. Review before sending.</p>
             <div id="launch" hidden>
-              <h3>Run in a terminal</h3>
+              <h3>Run script</h3>
               <label>Data file (optional)<input id="input" placeholder="data/flux.csv"></label>
               <label>Arguments, one per line<textarea id="args" rows="2" placeholder="4"></textarea></label>
-              <pre id="command"></pre><button id="copy-command">Copy command</button>
-              <p>Run from the project folder. Check the script first.</p>
+              <pre id="command"></pre>
+              <div class="bar"><button id="run">Run…</button><button id="copy-command">Copy command</button></div>
+              <div id="review-run" hidden>
+                <p>The script runs on the project host with your permissions. Only run code you trust.</p>
+                <button id="confirm">Run now</button> <button id="cancel">Cancel</button>
+              </div>
+              <button id="stop" hidden>Stop run</button>
+              <pre id="log" hidden aria-live="polite"></pre>
             </div>
           </aside>
         </div>
@@ -103,7 +118,7 @@
   const get = s => root.querySelector(s)
   const dialog = get("dialog"), editor = get("#editor textarea"), role = get("#role")
   const drafts = new Map()
-  let session, scope, active, saved, revision, loading, saving, table
+  let session, scope, active, saved, revision, loading, saving, table, running
   const status = (text, error = false) => {
     get("footer").textContent = text
     get("footer").toggleAttribute("data-error", error)
@@ -126,15 +141,21 @@
     get("#state").textContent = dirty() ? "Unsaved edits in this tab · Ctrl / ⌘ S to save" : "Saved on disk"
     get("#copy").disabled = dirty() || !active
     get("#copy-command").disabled = dirty() || !active
-    editor.readOnly = Boolean(saving || loading)
+    const busy = Boolean(saving || loading || running)
+    editor.readOnly = busy
+    get("#run").disabled = busy || dirty() || !revision
+    if (busy || dirty()) get("#review-run").hidden = true
+    get("#stop").hidden = !running
+    for (const id of ["#args", "#input", "#close", "#papers", "#runs", "#revert", "#refresh"]) get(id).disabled = Boolean(running)
+
     const before = editor.value.slice(0, editor.selectionStart)
     get("#cursor").textContent = "Line " + before.split("\n").length + " · Column " + (before.length - before.lastIndexOf("\n"))
   }
-  async function request(payload, apply) {
-    const signal = scope.signal
+  async function request(payload, apply, controller) {
+    const signal = (controller || scope).signal
     const detail = {payload: JSON.stringify(payload), signal}
     try {
-      window.dispatchEvent(new CustomEvent("aura:study", {detail}))
+      window.dispatchEvent(new CustomEvent(controller ? "aura:run" : "aura:study", {detail}))
       if (!detail.result) throw Error("Open a session in a local project first.")
       session = detail.session
       const result = JSON.parse(await detail.result)
@@ -170,17 +191,17 @@
           node.append(button)
         }
       }
-      if (!path) status("Local files · Up to 256 KiB each")
+      if (!path) status("Local project · Select a file")
     })
   }
-  function open(path, reload = false) {
-    if (loading || saving || (active === path && !reload)) return
+  function open(path, reload = false, options = {}) {
+    if (running || loading || saving || (active === path && !reload)) return
     if (reload && dirty() && !window.confirm("Discard your edits and reload this file?")) return
     const owner = scope
     loading = true
     sync()
     status("Opening file…")
-    return request({action: "open", path}, result => {
+    return request({action: "open", path, ...options}, result => {
       active = path
       for (const button of root.querySelectorAll("#tree button")) {
         if (button.dataset.path === path) button.setAttribute("aria-current", "true")
@@ -195,9 +216,10 @@
       get("#title").hidden = false
       get("#empty").hidden = true
       get("#path").textContent = path
-      get("#editor").hidden = get("#save").hidden = Boolean(table)
+      get("#editor").hidden = get("#save").hidden = Boolean(table || result.kind)
       get("#revert").hidden = false
       get("#plot").hidden = !table
+      get("#use").hidden = !table && result.kind !== "fits"
       get("#launch").hidden = !/\.(py|jl)$/i.test(path)
       get("#args").value = ""
       editor.value = result.text || ""
@@ -206,6 +228,9 @@
       revision = draft && editor.value !== saved ? draft.revision : result.revision
       status(draft ? "Restored edits from this session. Save before leaving the app." : "Opened " + path)
       if (draft && draft.revision !== result.revision) status("This file changed on disk. Copy your edits before reloading.", true)
+      get("#log").hidden = true
+      get("#log").textContent = ""
+      renderPreview(get("#preview"), result, (hdu, plane) => open(path, true, {hdu, plane}))
       if (table) setupPlot()
       updateRequest()
       command()
@@ -235,13 +260,15 @@
   get("#revert").onclick = () => open(active, true)
   get("#refresh").onclick = () => folder("", get("#tree"))
   function reset() {
+    running?.abort()
+    running = undefined
     scope?.abort()
     scope = new AbortController()
     session = active = revision = table = undefined
     loading = saving = false
     saved = editor.value = get("#input").value = get("#args").value = get("#period").value = ""
-    for (const selector of ["#tree","#path","#x","#y","svg","#stats","#command","#request"]) get(selector).replaceChildren()
-    for (const selector of ["#editor","#plot","#title","#launch"]) get(selector).hidden = true
+    for (const selector of ["#tree","#preview","#log","#path","#x","#y","svg","#stats","#command","#request"]) get(selector).replaceChildren()
+    for (const selector of ["#editor","#plot","#title","#launch","#use"]) get(selector).hidden = true
     get("#empty").hidden = false
     sync()
     status("Opening project…")
@@ -257,7 +284,7 @@
     if (drafts.size) { event.preventDefault(); event.returnValue = true }
   })
   dialog.onclose = () => { if (!dialog.open) reset() }
-  dialog.oncancel = event => { if (saving) event.preventDefault() }
+  dialog.oncancel = event => { if (saving || running) event.preventDefault() }
   get("#close").onclick = () => { if (!saving) dialog.close() }
   for (const target of ["papers", "runs"]) get("#" + target).onclick = () => {
     if (saving) return
@@ -290,10 +317,40 @@
   get("#copy-command").onclick = () => copy("#command")
   const quote = text => "'" + text.replaceAll("'", "'\\''") + "'"
   function command() {
+    get("#review-run").hidden = true
     const input = get("#input").value
     const args = get("#args").value.split("\n").filter(arg => arg !== "")
     get("#command").textContent = ["aura-run run .", ...(input ? ["--input", quote("./" + input)] : []),
       quote("./" + active), ...args.map(quote)].join(" ")
+  }
+  get("#run").onclick = () => {
+    get("#review-run").hidden = false
+    get("#confirm").focus()
+  }
+  get("#cancel").onclick = () => { get("#review-run").hidden = true; get("#run").focus() }
+  get("#stop").onclick = () => {
+    running?.abort()
+    status("Stop requested. Check Research runs for the final record.")
+  }
+  get("#confirm").onclick = async () => {
+    if (get("#review-run").hidden || get("#run").disabled || running) return
+    const controller = running = new AbortController()
+    const log = get("#log")
+    log.hidden = true
+    log.textContent = ""
+    sync()
+    status("Running " + active + "…")
+    const args = get("#args").value.split("\n").filter(arg => arg !== "")
+    try {
+      await request({confirmed:true, path:active, revision, input:get("#input").value, args}, result => {
+        const ok = result.status === "done"
+        log.textContent = [result.status + " · Exit " + result.code, result.stdout, result.stderr && "Standard error\n" + result.stderr].filter(Boolean).join("\n")
+        log.hidden = false
+        status("Run " + result.id + " · " + result.status, !ok)
+      }, controller)
+    } finally {
+      if (running === controller) { running = undefined; sync() }
+    }
   }
   get("#args").oninput = get("#input").oninput = command
   get("#use").onclick = () => {

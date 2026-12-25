@@ -19,7 +19,11 @@ OUTPUT = ROOT / "build/packages"
 # Include only the files the installed research command needs.
 RESEARCH = (
     "aura_papers.py",
+    "scripts/study.py",
+    "scripts/preview.py",
+    "scripts/launch.py",
     "examples/period/flux.csv",
+    "examples/period/light-curve.ipynb",
     "examples/period/period.py",
     "examples/period/period.jl",
     "skills/check-result/SKILL.md",

@@ -201,16 +201,13 @@ def add_project_service(tree):
     scripts = ROOT / "scripts"
     method = (scripts / "project-methods.ts").read_text(encoding="utf-8")
     host = (scripts / "project-host.ts").read_text(encoding="utf-8")
-    study = (scripts / "study.py").read_text(encoding="utf-8")
     program = (ROOT / "aura_papers.py").read_text(encoding="utf-8")
     config = source.parent / "tsconfig.host.json"
     settings = json.loads(config.read_text(encoding="utf-8"))
     settings["files"].append("src/aura-project.ts")
     config.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
     (source / "aura-project.ts").write_text(
-        host.replace("__AURA_STUDY_PROGRAM__", json.dumps(study)).replace(
-            "__AURA_PAPERS_PROGRAM__", json.dumps(program)
-        ),
+        host.replace("__AURA_PAPERS_PROGRAM__", json.dumps(program)),
         encoding="utf-8",
     )
     service.write_text(
@@ -221,7 +218,7 @@ def add_project_service(tree):
     policy.write_text(
         rules.replace(
             rule,
-            "  'workspaceFiles/auraStudy': 'owner-only',\n  'workspaceFiles/auraPapers': 'owner-only',\n"
+            "  'workspaceFiles/auraRun': 'owner-only',\n  'workspaceFiles/auraStudy': 'owner-only',\n  'workspaceFiles/auraPapers': 'owner-only',\n"
             + rule,
         ),
         encoding="utf-8",
@@ -280,7 +277,11 @@ def add_research_panel(tree):
         (ROOT / "scripts/science-agents.json").read_text(encoding="utf-8")
     )
     names = {key: role["name"] for key, role in roles.items()}
-    study = (ROOT / "ui/study.js").read_text(encoding="utf-8")
+    study = (
+        (ROOT / "ui/study-preview.js").read_text(encoding="utf-8")
+        + "\n"
+        + (ROOT / "ui/study.js").read_text(encoding="utf-8")
+    )
     (tree / "apps/web/aura-study.js").write_text(
         study.replace("__AURA_ROLES__", json.dumps(names)), encoding="utf-8"
     )
@@ -368,6 +369,7 @@ def main():
     home = Path.home() / ".aura" / "harness"
     env = dict(
         os.environ,
+        AURA_APP_ROOT=str(ROOT),
         DSH_HOME=str(home),
         DSH_DESKTOP_USER_DATA_DIR=str(home / "browser"),
         DSH_DESKTOP_OPEN_DEVTOOLS="0",

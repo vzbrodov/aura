@@ -262,11 +262,13 @@ class ScienceProject(unittest.TestCase):
         host = tree / "packages/api/workspace-files/src"
         config = json.loads((host.parent / "tsconfig.host.json").read_text())
         self.assertIn("src/aura-project.ts", config["files"])
+        self.assertIn("async auraRun(", (host / "index.ts").read_text())
         self.assertIn("async auraStudy(", (host / "index.ts").read_text())
         self.assertIn("aura-study.js", (tree / "apps/web/index.html").read_text())
         self.assertIn("async auraPapers(", (host / "index.ts").read_text())
         self.assertIn("def panel_request(", (host / "aura-project.ts").read_text())
         policy = tree / "packages/experimental/liveshare/src/endpoint-classification.ts"
+        self.assertIn("'workspaceFiles/auraRun': 'owner-only'", policy.read_text())
         self.assertIn("'workspaceFiles/auraStudy': 'owner-only'", policy.read_text())
         self.assertIn("'workspaceFiles/auraPapers': 'owner-only'", policy.read_text())
         self.assertIn("aura-papers.js", (tree / "apps/web/index.html").read_text())

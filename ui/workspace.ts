@@ -15,12 +15,11 @@
       const files = ctx.remote.workspaceFiles
       const path = event.type === 'aura:read-papers' ? '.aura/papers.json' : '.aura/runs.json'
       const id = session as Parameters<typeof files.readBytes>[0]
-      if (event.type === 'aura:study' || event.type === 'aura:manage-papers') {
-        const study = event.type === 'aura:study'
-        if (study) request.session = String(session)
-        if (typeof request.payload !== 'string' || typeof (study ? files.auraStudy : files.auraPapers) !== 'function') return
-        const response = study ? files.auraStudy(id, request.payload, request.signal)
-          : files.auraPapers(id, request.payload, request.signal)
+      if (event.type === 'aura:study' || event.type === 'aura:manage-papers' || event.type === 'aura:run') {
+        const method = event.type === 'aura:study' ? 'auraStudy' : event.type === 'aura:run' ? 'auraRun' : 'auraPapers'
+        request.session = String(session)
+        if (typeof request.payload !== 'string' || typeof files[method] !== 'function') return
+        const response = files[method](id, request.payload, request.signal)
         request.result = response.then(result => {
           request.signal.throwIfAborted()
           if (!result.ok) throw new Error('Project service unavailable.')
@@ -39,11 +38,13 @@
     window.addEventListener('aura:read-papers', read)
     window.addEventListener('aura:manage-papers', read)
     window.addEventListener('aura:study', read)
+    window.addEventListener('aura:run', read)
     return () => {
       window.removeEventListener('aura:read-runs', read)
       window.removeEventListener('aura:read-papers', read)
       window.removeEventListener('aura:manage-papers', read)
       window.removeEventListener('aura:study', read)
+      window.removeEventListener('aura:run', read)
       unsubscribe()
       window.dispatchEvent(new Event('aura:session-changed'))
     }

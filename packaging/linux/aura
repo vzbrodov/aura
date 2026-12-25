@@ -1,4 +1,5 @@
 #!/bin/sh
+export AURA_APP_ROOT=/opt/aura
 export DSH_HOME="$HOME/.aura/harness"
 export DSH_DESKTOP_USER_DATA_DIR="$DSH_HOME/browser"
 export DSH_CLIENT_TITLE=AURA

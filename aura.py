@@ -4,8 +4,11 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import re
 import shutil
+import signal
+import struct
 import subprocess
 import sys
 import uuid
@@ -21,6 +24,28 @@ EXAMPLE = ROOT / "examples" / "period"
 def attach(path):
     aura_papers.start_project(path)
     export(path)
+
+
+def sample_image():
+    """Two simulated point sources on a flat sky, in a 16-bit FITS image."""
+    cards = [
+        "SIMPLE  =                    T",
+        "BITPIX  =                   16",
+        "NAXIS   =                    2",
+        "NAXIS1  =                   96",
+        "NAXIS2  =                   96",
+        "OBJECT  = 'Simulated stars'",
+        "BUNIT   = 'ADU     '",
+        "END",
+    ]
+    header = "".join(card.ljust(80) for card in cards).ljust(2880)
+    pixels = bytearray()
+    for y in range(1, 97):
+        for x in range(1, 97):
+            bright = 2400 * math.exp(-((x - 45) ** 2 + (y - 54) ** 2) / 18)
+            faint = 160 * math.exp(-((x - 67) ** 2 + (y - 34) ** 2) / 18)
+            pixels.extend(struct.pack(">h", round(100 + bright + faint)))
+    return header.encode("ascii") + pixels + bytes(-len(pixels) % 2880)
 
 
 def new_project(path, example=False):
@@ -44,6 +69,8 @@ def new_project(path, example=False):
         for name in ("period.py", "period.jl"):
             shutil.copyfile(EXAMPLE / name, path / "src" / name)
         shutil.copyfile(EXAMPLE / "flux.csv", path / "data/flux.csv")
+        shutil.copyfile(EXAMPLE / "light-curve.ipynb", path / "light-curve.ipynb")
+        (path / "data/stars.fits").write_bytes(sample_image())
     (path / "question.md").write_text(question, encoding="utf-8")
 
 
@@ -128,7 +155,46 @@ def verify(project, record):
     return problems
 
 
-def run(project, script, args, inputs, *, previous=None):
+def execute(command, project, out, err, stop_requested):
+    options = {
+        "cwd": project,
+        "stdout": out,
+        "stderr": err,
+        "stdin": subprocess.DEVNULL,
+    }
+    if stop_requested is None:
+        return subprocess.run(command, check=False, **options).returncode, False
+    if stop_requested():
+        return -signal.SIGTERM, True
+    # Study runs have their own Linux process group so Stop also reaches workers.
+    with subprocess.Popen(command, start_new_session=True, **options) as process:
+        while not stop_requested():
+            try:
+                return process.wait(timeout=0.2), False
+            except subprocess.TimeoutExpired:
+                pass
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+            try:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        return process.wait(), True
+
+
+def run(
+    project,
+    script,
+    args,
+    inputs,
+    *,
+    previous=None,
+    stop_requested=None,
+    expected_source=None,
+):
     source = project_file(project, script)
     name = source.relative_to(project).as_posix()
     command = runtime(project, source.suffix)
@@ -150,6 +216,8 @@ def run(project, script, args, inputs, *, previous=None):
             )
         if files != previous["files"] or checksum(source) != previous["source"]:
             raise ValueError("Files changed before the repeat run. Check them again.")
+    if expected_source is not None and checksum(source) != expected_source:
+        raise ValueError("The script changed. Reload it before you run it.")
     started = datetime.now(timezone.utc)
     uid = started.strftime("%Y%m%dT%H%M%S%fZ") + "-" + uuid.uuid4().hex[:8]
     folder = project / ".aura/runs" / uid
@@ -182,19 +250,16 @@ def run(project, script, args, inputs, *, previous=None):
             (folder / "stdout.txt").open("wb") as out,
             (folder / "stderr.txt").open("wb") as err,
         ):
-            result = subprocess.run(
-                [*command, "./" + name, *args],
-                cwd=project,
-                stdout=out,
-                stderr=err,
-                stdin=subprocess.DEVNULL,
-                check=False,
+            if expected_source is not None and record["source"] != expected_source:
+                raise ValueError("The script changed. Reload it before you run it.")
+            code, stopped = execute(
+                [*command, "./" + name, *args], project, out, err, stop_requested
             )
         record.update(
-            status="done" if result.returncode == 0 else "failed",
-            code=result.returncode,
+            status="interrupted" if stopped else "done" if code == 0 else "failed",
+            code=code,
             stdout_sha256=checksum(folder / "stdout.txt"),
-            metrics=metrics(folder) if result.returncode == 0 else {},
+            metrics=metrics(folder) if code == 0 and not stopped else {},
         )
     except BaseException:
         record["status"] = "interrupted"
@@ -202,7 +267,7 @@ def run(project, script, args, inputs, *, previous=None):
     finally:
         record["finished"] = datetime.now(timezone.utc).isoformat()
         save()
-    return folder, result.returncode
+    return folder, code
 
 
 def repeat(project, uid):
