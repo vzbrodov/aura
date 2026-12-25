@@ -1,7 +1,7 @@
 # AURA
 
-AURA is a scientific IDE in early development. It helps you compare runs
-of your code and keep a reading list for each project.
+AURA is a scientific IDE in early development. You can edit scripts,
+plot data, compare runs and keep a reading list for each project.
 
 You can run a Python or Julia script in your project folder and compare two
 runs in a browser. The report works offline. You do not need an AI account.
@@ -54,6 +54,36 @@ python3 aura.py run projects/light-curve --input data/flux.csv src/period.jl 5
 
 Open the updated report. Check the results and the files that changed.
 Two scripts can agree and still use the same wrong assumption.
+
+## Work in Study
+
+Open the light curve folder in a session in the Linux app or the local
+web app. Select **Study** in the sidebar. The project owner can use this
+panel on a Linux host with Python 3.
+
+1. Open `data/flux.csv`. Choose `hour` for X and `flux` for Y. Each point
+   shows one observation. AURA skips rows with a missing or invalid value
+   on either axis and shows the count below the plot.
+2. Enter `4` in **Period** to see how the observations line up over one
+   cycle. Phase zero starts at the smallest X value in the plot. Try `6`,
+   then clear the field to return to the original times.
+3. Select **Use as run input** and open `src/period.py` or `src/period.jl`.
+   Save any edits with Ctrl+S or Cmd+S. Enter `5` in **Arguments**.
+4. Select **Copy command**. Check the command and run it in a terminal
+   in the project folder. It uses `aura-run` from the Linux package.
+   Open **Research runs** to compare the result with the earlier runs.
+
+To ask about the open file, choose a role in **Science agents** and copy
+the request into Standard mode. You can edit it before sending it.
+
+Study supports UTF-8 files up to 256 KiB. You can edit Python, Julia and
+Markdown. CSV and TSV tables are read-only and need a header row. The plot
+accepts up to 10,000 rows and 128 columns. For large values such as Julian
+dates, the axis label shows the starting value to add to the tick marks.
+
+Unsaved edits stay in the current tab for that session. A dot marks each
+edited file. Save before you close the app. If another program changes a
+file, AURA stops the save. Copy your edits before you click **Reload**.
 
 ## Use your own files
 

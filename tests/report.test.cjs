@@ -81,14 +81,14 @@ function workspace(t, readBytes, module = "research", auraPapers) {
   const ctx = {
     effect(fn) { dispose = fn() },
     uiSession: {adapter: {current}},
-    remote: {workspaceFiles: {readBytes, auraPapers}}
+    remote: {workspaceFiles: {readBytes, auraPapers, auraStudy: auraPapers}}
   }
   const register = new window.Function("ctx", stripTypeScriptTypes(reader))
   register(ctx)
   t.after(() => dispose())
   return {
     ...panel,
-    open() { window.dispatchEvent(new window.Event(module === "papers" ? "aura:show-papers" : "aura:show-runs")) },
+    open() { window.dispatchEvent(new window.Event(module === "research" ? "aura:show-runs" : "aura:show-" + module)) },
     select(id) { key = id; sync() }
   }
 }
@@ -319,13 +319,13 @@ test("Papers reads the CLI library, filters it and exports both citations", asyn
   assert.match(get("[role=status]").textContent, /Could not read/)
 })
 
-function paperService(project, kind = "owner") {
+function projectService(project, kind = "owner", methodName = "auraPapers") {
   const api = join(app, "packages/api/workspace-files/src")
-  const method = readFileSync(join(root, "scripts/papers-method.ts"), "utf8")
+  const method = readFileSync(join(root, "scripts/project-methods.ts"), "utf8")
   assert.ok(readFileSync(join(api, "index.ts"), "utf8").includes(method))
-  const code = stripTypeScriptTypes("class Service {\n" + method.replace("@Remote", "") + "}\n")
-  const { runAuraPapers } = require(join(api, "aura-papers.ts"))
-  const Service = new Function("runAuraPapers", "RemoteError", code + "return Service")(runAuraPapers, Error)
+  const code = stripTypeScriptTypes("class Service {\n" + method.replaceAll("@Remote", "") + "}\n")
+  const { runAuraProject } = require(join(api, "aura-project.ts"))
+  const Service = new Function("runAuraProject", "RemoteError", code + "return Service")(runAuraProject, Error)
   const service = new Service()
   service.ctx = {
     invocation: {peer: {principal: {kind}}},
@@ -333,7 +333,7 @@ function paperService(project, kind = "owner") {
   }
   return async (id, payload, signal) => {
     assert.equal(id, "alpha")
-    const value = await service.auraPapers({workspaceRoot: project}, payload, signal)
+    const value = await service[methodName]({workspaceRoot: project}, payload, signal)
     return {ok: true, value}
   }
 }
@@ -343,7 +343,7 @@ test("the Papers form saves through the generated host using the session folder"
   t.after(() => rmSync(project, { recursive: true, force: true }))
   execFileSync("python3", [join(root, "aura.py"), "attach", project], {stdio: "ignore"})
   const read = async (id, path) => ({ok: true, value: {eof: true, data: readFileSync(join(project, path))}})
-  const { open, get } = workspace(t, read, "papers", paperService(project))
+  const { open, get } = workspace(t, read, "papers", projectService(project))
   open()
   await settled()
   get("[data-mode=manual]").click()
@@ -358,8 +358,8 @@ test("the Papers form saves through the generated host using the session folder"
   assert.equal(library.papers.length, 1)
   assert.match(library.papers[0].bibtex, /Hill, Ada and Ng, Sam/)
   const signal = new AbortController().signal
-  await assert.rejects(paperService(project, "viewer")("alpha", "{}", signal), /forbidden/)
-  const invalid = await paperService(project)("alpha", JSON.stringify({action: "add", title: "Paper", year: "bad"}), signal)
+  await assert.rejects(projectService(project, "viewer")("alpha", "{}", signal), /forbidden/)
+  const invalid = await projectService(project)("alpha", JSON.stringify({action: "add", title: "Paper", year: "bad"}), signal)
   assert.match(JSON.parse(invalid.value).error, /four digits/)
 })
 
@@ -428,7 +428,7 @@ test("late searches never populate another session", async t => {
 test("a plain workspace only gets a library after the user chooses Set up library", async t => {
   const project = mkdtempSync(join(tmpdir(), "aura-setup-"))
   t.after(() => rmSync(project, { recursive: true, force: true }))
-  const {open, get} = workspace(t, async () => ({ok:false}), "papers", paperService(project))
+  const {open, get} = workspace(t, async () => ({ok:false}), "papers", projectService(project))
   open()
   for (let i = 0; i < 150 && get("#init").hidden; i++) {
     await new Promise(resolve => setTimeout(resolve, 20))
@@ -441,4 +441,123 @@ test("a plain workspace only gets a library after the user chooses Set up librar
     const data = JSON.parse(readFileSync(join(project, ".aura", name + ".json"), "utf8"))
     assert.deepEqual(data[name], [])
   }
+})
+
+test("Study plots a light curve and edits a script through the owner service", async t => {
+  const scratch = mkdtempSync(join(tmpdir(), "aura-study-"))
+  t.after(() => rmSync(scratch, {recursive:true, force:true}))
+  const project = join(scratch, "Star")
+  execFileSync("python3", [join(root, "aura.py"), "demo", project], {stdio:"ignore"})
+  const service = projectService(project, "owner", "auraStudy")
+  const viewer = projectService(project, "viewer", "auraStudy")
+  await assert.rejects(viewer("alpha", "{}", new AbortController().signal), /forbidden/)
+  let pending
+  const {open, get, dialog} = workspace(t, undefined, "study",
+    (...args) => (pending = service(...args)))
+  open()
+  await pending
+  await settled()
+  const expand = async name => {
+    const entry = [...dialog.querySelectorAll("summary")].find(item => item.textContent === name)
+    entry.parentElement.open = true
+    await entry.parentElement.ontoggle()
+  }
+  await expand("data")
+  await get('[data-path="data/flux.csv"]').onclick()
+  assert.match(get("#stats").textContent, /0 rows skipped/)
+  assert.match(get("svg").getAttribute("aria-label"), /flux by .*hour/)
+  const original = get("svg path").getAttribute("d")
+  const period = get("#period")
+  period.value = "4"
+  period.oninput()
+  assert.match(get("#stats").textContent, /Phase zero at X = 0/)
+  const folded = get("svg path").getAttribute("d")
+  assert.notEqual(folded, original)
+  assert.equal(new Set(folded.match(/M[0-9.]+/g)).size, 4)
+  period.value = "0"
+  period.oninput()
+  assert.equal(get("svg path"), null)
+  assert.match(get("#stats").textContent, /positive period/)
+  get("#use").click()
+  await expand("src")
+  await get('[data-path="src/period.py"]').onclick()
+  const editor = get("#editor textarea")
+  const originalScript = editor.value
+  assert.match(originalScript, /import math/)
+  get("#args").value = "5"
+  get("#args").oninput()
+  assert.equal(get("#command").textContent, "aura-run run . --input './data/flux.csv' './src/period.py' '5'")
+  const run = get("#command").textContent.replace(/^aura-run /, 'python3 "$1" ')
+  execFileSync("/bin/sh", ["-c", run, "study", join(root, "aura.py")], {cwd:project, stdio:"ignore"})
+  const index = JSON.parse(readFileSync(join(project, ".aura/runs.json"), "utf8"))
+  assert.equal(index.runs[0].metrics.period_h, 5)
+  assert.deepEqual(index.runs[0].inputs, ["data/flux.csv"])
+  assert.equal(get("#role").options.length, 4)
+  get("#role").value = "aura-code"
+  get("#role").onchange()
+  assert.match(get("#request").textContent, /aura-code.*src\/period.py/)
+  editor.value += "\n# test edit\n"
+  editor.oninput()
+  assert.equal(get("#copy-command").disabled, true)
+  await get('[data-path="src/period.jl"]').onclick()
+  assert.notEqual(editor.value, originalScript)
+  await get('[data-path="src/period.py"]').onclick()
+  assert.match(editor.value, /# test edit/)
+  await get("#save").onclick()
+  assert.equal(readFileSync(join(project, "src/period.py"), "utf8"), editor.value)
+  assert.equal(get("#save").disabled, true)
+  assert.equal(get("#copy-command").disabled, false)
+})
+
+test("Study keeps drafts separate and drops a late file after a session switch", async t => {
+  const late = Promise.withResolvers()
+  const service = async (id, payload) => {
+    const {path, action} = JSON.parse(payload)
+    if (action === "list") return {ok:true, value:JSON.stringify({
+      entries:[{name:"test.py",kind:"text"}, {name:"late.py",kind:"text"}]
+    })}
+    if (path === "late.py") return late.promise
+    return {ok:true, value:JSON.stringify({text:id, revision:id})}
+  }
+  const {open, get, select} = workspace(t, undefined, "study", service)
+  open()
+  await settled()
+  await get('[data-path="test.py"]').onclick()
+  const editor = get("#editor textarea")
+  editor.value = "alpha edits"
+  editor.oninput()
+  const old = get('[data-path="late.py"]').onclick()
+  select("beta")
+  await settled()
+  await get('[data-path="test.py"]').onclick()
+  late.resolve({ok:true, value:JSON.stringify({text:"stale",revision:"old"})})
+  await old
+  assert.equal(editor.value, "beta")
+  select("alpha")
+  await settled()
+  await get('[data-path="test.py"]').onclick()
+  assert.equal(editor.value, "alpha edits")
+  assert.equal(get("#save").disabled, false)
+})
+
+test("Study keeps small time offsets, skips gaps and preserves zero flux", async t => {
+  const data = {headers:["JD", "flux", "name"], rows:[
+    ["2450000", "0", "A"], ["2450000.25", "", "B"], ["2450000.5", "1e-2", "C"],
+    ["2450000.75", "NaN", "D"], ["2450001", "3", "E"]
+  ]}
+  const {open, get} = workspace(t, undefined, "study", async (id, payload) => ({
+    ok:true, value:JSON.stringify(JSON.parse(payload).action === "list" ?
+      {entries:[{name:"obs.csv", kind:"table"}]} : data)
+  }))
+  open()
+  await settled()
+  await get('[data-path="obs.csv"]').onclick()
+  assert.match(get("#stats").textContent, /3 points · 2 rows skipped/)
+  assert.equal(get("#x").options.length, 2)
+  assert.match(get("svg").textContent, /offset from 2450000/)
+  assert.deepEqual([...get("svg").querySelectorAll("text")].filter(node =>
+    node.getAttribute("y") === "358").map(node => node.textContent), ["0", "0.25", "0.5", "0.75", "1"])
+  get("#x").value = "1"
+  get("#x").onchange()
+  assert.equal(get("svg path"), null)
 })

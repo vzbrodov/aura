@@ -10,16 +10,20 @@
     })
     const read = (event: Event): void => {
       if (!(event instanceof CustomEvent) || !session) return
-      const request = event.detail as { signal: AbortSignal; payload?: string; result?: Promise<string> } | undefined
+      const request = event.detail as { signal: AbortSignal; payload?: string; session?: string; result?: Promise<string> } | undefined
       if (!(request?.signal instanceof AbortSignal)) return
       const files = ctx.remote.workspaceFiles
       const path = event.type === 'aura:read-papers' ? '.aura/papers.json' : '.aura/runs.json'
       const id = session as Parameters<typeof files.readBytes>[0]
-      if (event.type === 'aura:manage-papers') {
-        if (typeof request.payload !== 'string' || typeof files.auraPapers !== 'function') return
-        request.result = files.auraPapers(id, request.payload, request.signal).then(result => {
+      if (event.type === 'aura:study' || event.type === 'aura:manage-papers') {
+        const study = event.type === 'aura:study'
+        if (study) request.session = String(session)
+        if (typeof request.payload !== 'string' || typeof (study ? files.auraStudy : files.auraPapers) !== 'function') return
+        const response = study ? files.auraStudy(id, request.payload, request.signal)
+          : files.auraPapers(id, request.payload, request.signal)
+        request.result = response.then(result => {
           request.signal.throwIfAborted()
-          if (!result.ok) throw new Error('Paper service unavailable.')
+          if (!result.ok) throw new Error('Project service unavailable.')
           return result.value
         })
         return
@@ -34,10 +38,12 @@
     window.addEventListener('aura:read-runs', read)
     window.addEventListener('aura:read-papers', read)
     window.addEventListener('aura:manage-papers', read)
+    window.addEventListener('aura:study', read)
     return () => {
       window.removeEventListener('aura:read-runs', read)
       window.removeEventListener('aura:read-papers', read)
       window.removeEventListener('aura:manage-papers', read)
+      window.removeEventListener('aura:study', read)
       unsubscribe()
       window.dispatchEvent(new Event('aura:session-changed'))
     }

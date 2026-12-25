@@ -2,6 +2,23 @@
         <button
           type="button"
           className={css.newSession}
+          aria-label="Study"
+          aria-haspopup="dialog"
+          title="Study"
+          onClick={() => { window.dispatchEvent(new Event('aura:show-study')) }}
+        >
+          <span className={css.newSessionContent}>
+            <svg width="16" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+              <path d="M2 3h12v10H2zM6 3v10M8 10l2-3 1 1 1-2" />
+            </svg>
+            {wide && <span className={clsx(css.newSessionLabel, css.wide)}>Study</span>}
+          </span>
+        </button>
+      </div>
+      <div className={css.newSessionRow}>
+        <button
+          type="button"
+          className={css.newSession}
           aria-label="Research runs"
           aria-haspopup="dialog"
           title="Research runs"

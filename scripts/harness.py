@@ -188,7 +188,7 @@ def add_science_agents(tree):
     preset.write_text(source, encoding="utf-8")
 
 
-def add_paper_service(tree):
+def add_project_service(tree):
     source = tree / "packages/api/workspace-files/src"
     service = source / "index.ts"
     policy = tree / "packages/experimental/liveshare/src/endpoint-classification.ts"
@@ -199,29 +199,37 @@ def add_paper_service(tree):
     if code.count(anchor) != 1 or rules.count(rule) != 1:
         raise ValueError("Cannot locate the workspace service or its access rules.")
     scripts = ROOT / "scripts"
-    method = (scripts / "papers-method.ts").read_text(encoding="utf-8")
-    host = (scripts / "papers-host.ts").read_text(encoding="utf-8")
+    method = (scripts / "project-methods.ts").read_text(encoding="utf-8")
+    host = (scripts / "project-host.ts").read_text(encoding="utf-8")
+    study = (scripts / "study.py").read_text(encoding="utf-8")
     program = (ROOT / "aura_papers.py").read_text(encoding="utf-8")
     config = source.parent / "tsconfig.host.json"
     settings = json.loads(config.read_text(encoding="utf-8"))
-    settings["files"].append("src/aura-papers.ts")
+    settings["files"].append("src/aura-project.ts")
     config.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
-    (source / "aura-papers.ts").write_text(
-        host.replace("__AURA_PAPERS_PROGRAM__", json.dumps(program)), encoding="utf-8"
+    (source / "aura-project.ts").write_text(
+        host.replace("__AURA_STUDY_PROGRAM__", json.dumps(study)).replace(
+            "__AURA_PAPERS_PROGRAM__", json.dumps(program)
+        ),
+        encoding="utf-8",
     )
     service.write_text(
-        "import { runAuraPapers } from './aura-papers.ts'\n"
+        "import { runAuraProject } from './aura-project.ts'\n"
         + code.replace(anchor, anchor + "\n" + method),
         encoding="utf-8",
     )
     policy.write_text(
-        rules.replace(rule, "  'workspaceFiles/auraPapers': 'owner-only',\n" + rule),
+        rules.replace(
+            rule,
+            "  'workspaceFiles/auraStudy': 'owner-only',\n  'workspaceFiles/auraPapers': 'owner-only',\n"
+            + rule,
+        ),
         encoding="utf-8",
     )
 
 
 def add_research_panel(tree):
-    add_paper_service(tree)
+    add_project_service(tree)
     client = tree / "packages/client"
     preview = client / "ui-sidebar-documentpreview/src/client/index.ts"
     source = preview.read_text(encoding="utf-8")
@@ -268,6 +276,14 @@ def add_research_panel(tree):
     text = locales.read_text(encoding="utf-8")
     text = re.sub(r"('hero\.headline': )[^\n]+", r"\1'AURA',", text)
     locales.write_text(text, encoding="utf-8")
+    roles = json.loads(
+        (ROOT / "scripts/science-agents.json").read_text(encoding="utf-8")
+    )
+    names = {key: role["name"] for key, role in roles.items()}
+    study = (ROOT / "ui/study.js").read_text(encoding="utf-8")
+    (tree / "apps/web/aura-study.js").write_text(
+        study.replace("__AURA_ROLES__", json.dumps(names)), encoding="utf-8"
+    )
     for module in ("research", "papers"):
         shutil.copyfile(ROOT / f"ui/{module}.js", tree / f"apps/web/aura-{module}.js")
 
@@ -304,6 +320,7 @@ def apply_aura(tree):
     html = html.replace(
         "</body>",
         '<script type="module" src="./aura-research.js"></script>\n'
+        '<script type="module" src="./aura-study.js"></script>\n'
         '<script type="module" src="./aura-papers.js"></script>\n</body>',
         1,
     )

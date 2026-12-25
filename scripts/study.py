@@ -1,0 +1,190 @@
+"""Read local study files and save edits for the project owner."""
+
+import csv
+import fcntl
+import hashlib
+import io
+import json
+import os
+import secrets
+import stat
+import sys
+from contextlib import contextmanager
+
+EDIT = (".py", ".jl", ".md")
+TABLE = (".csv", ".tsv")
+LIMIT = 256 * 1024
+DIR = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+def valid(name):
+    return (
+        name
+        and not name.startswith(".")
+        and name != "__pycache__"
+        and name != "node_modules"
+        and name.isprintable()
+        and "/" not in name
+        and "\\" not in name
+    )
+
+
+@contextmanager
+def directory(parts):
+    folder = os.open(".", DIR)
+    try:
+        for part in parts:
+            child = os.open(part, DIR, dir_fd=folder)
+            os.close(folder)
+            folder = child
+        yield folder
+    finally:
+        os.close(folder)
+
+
+def listing(folder):
+    entries = []
+    with os.scandir(folder) as items:
+        for item in items:
+            name = item.name
+            if not valid(name):
+                continue
+            if item.is_dir(follow_symlinks=False):
+                kind = "folder"
+            elif item.is_file(follow_symlinks=False) and name.lower().endswith(
+                EDIT + TABLE
+            ):
+                kind = "table" if name.lower().endswith(TABLE) else "text"
+            else:
+                continue
+            entries.append({"name": name, "kind": kind})
+            if len(entries) > 1000:
+                raise ValueError(
+                    "This folder has over 1,000 items. Open a smaller project folder."
+                )
+    entries.sort(key=lambda e: (e["kind"] != "folder", e["name"].casefold()))
+    return {"entries": entries}
+
+
+def read(folder, name):
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(name, flags, dir_fd=folder), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("Choose a regular file with no links.")
+        raw = stream.read(LIMIT + 1)
+    if len(raw) > LIMIT:
+        raise ValueError("Choose a file up to 256 KiB.")
+    if b"\0" in raw:
+        raise ValueError("Choose a UTF-8 text file.")
+    return raw, info
+
+
+def file_revision(folder, name, data):
+    # A session can switch to another directory with an identical script.
+    info = os.fstat(folder)
+    location = f"{info.st_dev}:{info.st_ino}:{name}\0".encode()
+    return hashlib.sha256(location + data).hexdigest()
+
+
+def save(folder, name, raw, info, text):
+    if not isinstance(text, str) or "\0" in text:
+        raise ValueError("Choose UTF-8 text.")
+    if info.st_uid != os.geteuid() or not info.st_mode & stat.S_IWUSR:
+        raise ValueError("You need to own this file and have write access.")
+    if raw.count(b"\r\n") == raw.count(b"\n") and b"\r\n" in raw:
+        text = text.replace("\r\n", "\n").replace("\n", "\r\n")
+    data = text.encode("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8")
+    if len(data) > LIMIT:
+        raise ValueError("Keep the file under 256 KiB.")
+    temp = ".aura-edit-" + secrets.token_hex(12)
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fchmod(fd, info.st_mode & 0o777)
+            os.fsync(fd)
+        current = os.stat(name, dir_fd=folder, follow_symlinks=False)
+        if (
+            not os.path.samestat(info, current)
+            or current.st_ctime_ns != info.st_ctime_ns
+        ):
+            raise ValueError("The file changed. Copy your edits before you reopen it.")
+        os.replace(temp, name, src_dir_fd=folder, dst_dir_fd=folder)
+    finally:
+        try:
+            os.unlink(temp, dir_fd=folder)
+        except FileNotFoundError:
+            pass
+    return {"revision": file_revision(folder, name, data)}
+
+
+def table(text, name):
+    rows = csv.reader(
+        io.StringIO(text, newline=""),
+        delimiter="\t" if name.lower().endswith(".tsv") else ",",
+        strict=True,
+    )
+    headers = next(rows, [])
+    if not 2 <= len(headers) <= 128:
+        raise ValueError("Choose a table with a header and 2 to 128 columns.")
+    values = []
+    for row in rows:
+        if not row:
+            continue
+        if len(row) != len(headers):
+            raise ValueError(f"Check the number of columns near line {rows.line_num}.")
+        values.append(row)
+        if len(values) > 10000:
+            raise ValueError("Choose a table with up to 10,000 rows.")
+    return {"headers": headers, "rows": values}
+
+
+def handle(message):
+    if not isinstance(message, dict):
+        raise TypeError("Invalid request.")
+    path = message.get("path")
+    action = message.get("action")
+    if not isinstance(path, str):
+        raise TypeError("Choose a project path.")
+    parts = path.split("/") if path else []
+    if not all(map(valid, parts)):
+        raise ValueError("Choose a path inside the project.")
+    if action == "list":
+        with directory(parts) as folder:
+            return listing(folder)
+    if (
+        not parts
+        or not path.lower().endswith(EDIT + TABLE)
+        or action not in ("open", "save")
+    ):
+        raise ValueError("Choose a supported file.")
+    name = parts.pop()
+    with directory(parts) as folder:
+        if action == "save":
+            fcntl.flock(folder, fcntl.LOCK_EX)
+        raw, info = read(folder, name)
+        text = raw.decode("utf-8-sig")
+        revision = file_revision(folder, name, raw)
+        if action == "open":
+            if name.lower().endswith(TABLE):
+                return table(text, name)
+            return {"text": text, "revision": revision}
+        if not name.lower().endswith(EDIT):
+            raise ValueError("Data files are read-only.")
+        if revision != message.get("revision"):
+            raise ValueError("The file changed. Copy your edits before you reopen it.")
+        return save(folder, name, raw, info, message.get("text"))
+
+
+if __name__ == "__main__":
+    try:
+        reply = handle(json.load(sys.stdin))
+    except (UnicodeError, csv.Error):
+        reply = {"error": "Check the file format and UTF-8 encoding."}
+    except (TypeError, ValueError) as error:
+        reply = {"error": str(error)}
+    except OSError:
+        reply = {"error": "Check the project path and file permissions."}
+    print(json.dumps(reply))
