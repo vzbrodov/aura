@@ -11,8 +11,8 @@ We still need to test the full apps and the Julia example.
 
 ## Download for Linux
 
-Choose a package for your x86-64 computer. These links work after the first
-[release](https://github.com/vzbrodov/aura/releases). The packages are unsigned.
+Choose a package for your x86-64 computer. You can also browse
+[all releases](https://github.com/vzbrodov/aura/releases). The packages are unsigned.
 
 | System | Download | Install from the download folder |
 | --- | --- | --- |
@@ -86,6 +86,15 @@ For a table of results, print one JSON object with numbers, such as
 `{"period_h": 4, "rmse": 0}`. Keep it under 64 KiB. AURA keeps other text
 in `stdout.txt`. Open `.aura/report.html` to compare runs.
 
+In the desktop or web app, open a session in your project folder and select
+**Research runs**. AURA reads the results from that workspace. Pick a run in
+**Run A** to keep it for comparison. After another calculation, click
+**Refresh** to see the latest result in **Run B**.
+
+To read a saved file or use version 0.1.0, select **Open runs.json** and
+choose `.aura/runs.json` in the project folder. On Linux, press Ctrl+H in
+the file picker to show hidden folders.
+
 Only run scripts you trust. They have your local file and network access.
 Keep secrets out of arguments. Check the logs, file names and results before
 you share a report. An AI provider may receive project text when you use
@@ -128,8 +137,7 @@ python3 scripts/harness.py web
 For the desktop app, use `python3 scripts/harness.py desktop` after install.
 Both commands use a separate profile in `~/.aura/harness`.
 
-Open your study folder as a workspace. Select **Research runs** and open
-`.aura/runs.json`. Load the file again after a new run. New projects include
+New projects include
 the [check-result skill](skills/check-result/SKILL.md). You can ask an agent
 to check two runs and suggest a test for another explanation.
 

@@ -120,6 +120,19 @@ def brand_apps(tree):
 
 def add_research_panel(tree):
     client = tree / "packages/client"
+    preview = client / "ui-sidebar-documentpreview/src/client/index.ts"
+    source = preview.read_text(encoding="utf-8")
+    services = "'remote:workspaceFiles', 'configForms'"
+    start = "  const previews = new DocumentPreviewRegistry()"
+    if source.count(services) != 1 or source.count(start) != 1:
+        raise ValueError(
+            "Cannot find the workspace file service on this source version."
+        )
+    reader = (ROOT / "ui/workspace.ts").read_text(encoding="utf-8")
+    source = source.replace(
+        services, "'remote:workspaceFiles', 'uiSession', 'configForms'"
+    )
+    preview.write_text(source.replace(start, reader + "\n" + start), encoding="utf-8")
     sidebar = client / "ui-sidebar/src/client/SidebarRoot.tsx"
     hero = client / "ui-conversation/src/client/skeleton/EmptyHero.tsx"
     locales = client / "ui-conversation/src/client/locales.ts"

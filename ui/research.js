@@ -42,6 +42,8 @@
       #notice,[data-caution]{color:var(--change)}footer{font-size:.8125rem;overflow-wrap:anywhere}
       #check{margin:18px 0 0;border-left:3px solid var(--signal);padding:3px 12px}
       #check[data-caution]{border-color:var(--change)}
+      [data-single] label:last-child,[data-single] tr>:last-child{display:none}
+      [data-single] th:first-child{width:38%}
       details{margin-top:14px}summary{cursor:pointer;color:var(--dim);padding:8px 0}
       details td{font-size:.75rem}details table{margin-top:4px}
       @media(pointer:coarse){button,select,summary{min-height:44px}select{font-size:1rem}}
@@ -56,11 +58,12 @@
           <circle cx="23" cy="8" r="2.2" fill="var(--signal)"/>
         </svg><strong>AURA</strong><span>Research runs</span>
         <nav><input type="file" hidden accept=".json">
+          <button id="refresh" hidden>Refresh</button>
           <button id="load">Open runs.json</button><button id="close">Close</button>
         </nav>
       </header>
       <h1>Compare runs</h1>
-      <p id="summary">Choose the runs.json file in your project's .aura folder.</p>
+      <p id="summary" role="status">Choose the runs.json file in your project's .aura folder.</p>
       <p id="notice" role="alert" hidden></p>
       <section hidden>
         <label>Run A<select id="a"></select><span class="run-id" id="id-a"></span></label>
@@ -84,12 +87,23 @@
   } else {
     dialog.append(get("article"))
     window.addEventListener("aura:show-runs", () => {
-      if (!dialog.open) dialog.showModal()
+      if (dialog.open) return
+      get("#refresh").hidden = false
+      dialog.showModal()
+      openWorkspace()
     })
+    window.addEventListener("aura:session-changed", () => {
+      if (dialog.open) openWorkspace()
+      else clearPanel()
+    })
+    dialog.addEventListener("close", () => { if (!dialog.open) clearPanel() })
     get("#close").onclick = () => dialog.close()
+    get("#refresh").onclick = () => openWorkspace(baseline)
   }
 
   let runs = []
+  let pending
+  let baseline
   const a = get("#a"), b = get("#b")
   const fields = run => new Map([
     ["Status", run.status],
@@ -148,10 +162,11 @@
     check.textContent = warning || (output ?
       "The repeat run printed the same output. The script and tracked files match." :
       "The script and tracked files match. The software version is the same.")
-    get("footer").textContent = "Fields that differ: " + changes + ". A dash means no value was saved."
+    get("footer").textContent = runs.length === 1 ? "One run saved." :
+      "Fields that differ: " + changes + ". A dash means no value was saved."
   }
 
-  function show(data) {
+  function show(data, workspace = false, preferred) {
     if (data?.schema !== "aura.runs.v1" || typeof data.project !== "string" ||
         !Array.isArray(data.runs) || !data.runs.every(r => r && typeof r.id === "string" &&
           typeof r.script === "string" && Array.isArray(r.args) && r.files && typeof r.files === "object")) {
@@ -163,9 +178,11 @@
     get("#summary").textContent = runs.length ?
       (runs.length === 1 ? "One run saved. Run another test to compare results." :
         runs.length + " runs saved. The newest run comes first.") :
-      "No runs yet. Run a script and open the new report."
+      "No runs yet. Run a script with AURA to record your first calculation."
     get("section").hidden = get("table").hidden = !runs.length
-    get("#check").hidden = get("details").hidden = !runs.length
+    get("article").toggleAttribute("data-single", runs.length === 1)
+    get("#check").hidden = runs.length < 2
+    get("details").hidden = !runs.length
     get("details").open = false
     for (const select of [a, b]) {
       select.replaceChildren()
@@ -175,30 +192,85 @@
         select.add(new Option(label, run.id))
       }
       select.disabled = runs.length < 2
-      select.onchange = compare
+      select.onchange = () => {
+        if (select === a && workspace) baseline = a.value
+        compare()
+      }
     }
     if (!runs.length) {
-      get("footer").textContent = "AURA reads the file on this device."
+      get("footer").textContent = workspace ? "Click Refresh after your first run." : "AURA reads the file on this device."
       return
     }
     const parent = runs.findIndex(run => run.id === runs[0].repeat_of)
-    a.selectedIndex = parent > 0 ? parent : Math.min(1, runs.length - 1)
+    const saved = runs.findIndex(run => run.id === preferred)
+    if (saved >= 0) baseline = preferred
+    a.selectedIndex = saved >= 0 ? saved : parent > 0 ? parent : Math.min(1, runs.length - 1)
     b.selectedIndex = 0
     compare()
   }
 
+  function clearPanel() {
+    pending?.abort()
+    pending = undefined
+    baseline = undefined
+    runs = []
+    for (const node of root.querySelectorAll("select, tbody, .run-id, #notice, #check, footer")) {
+      node.replaceChildren()
+    }
+    for (const node of root.querySelectorAll("section, #results, details, #notice, #check")) node.hidden = true
+    get("h1").textContent = "Compare runs"
+    get("#summary").textContent = ""
+    get("#refresh").textContent = "Refresh"
+    get("article").removeAttribute("aria-busy")
+  }
+
+  async function load(read, workspace, preferred) {
+    clearPanel()
+    pending = new AbortController()
+    const { signal } = pending
+    get("article").setAttribute("aria-busy", "true")
+    get("#summary").textContent = "Reading runs…"
+    try {
+      const result = read(signal)
+      if (!result) {
+        get("#summary").textContent = "Open a session in your project or choose a runs.json file."
+        return
+      }
+      const text = await result
+      if (signal.aborted) return
+      show(JSON.parse(text), workspace, preferred)
+      if (!inline) {
+        get("#summary").textContent = (workspace ? "Current workspace · " : "Local file · ") +
+          get("#summary").textContent
+        if (!workspace) get("#refresh").textContent = "Open workspace runs"
+      }
+    } catch {
+      if (signal.aborted) return
+      clearPanel()
+      get("#notice").textContent = workspace ?
+        "Could not read .aura/runs.json in this workspace. Check the project folder or open the file yourself." :
+        "Could not read this file. Choose a runs.json file from AURA."
+      get("#notice").hidden = false
+      if (workspace) get("#summary").textContent = "For a new study, run aura-run attach . in the project folder, then click Refresh."
+    } finally {
+      if (!signal.aborted) get("article").removeAttribute("aria-busy")
+    }
+  }
+
+  function openWorkspace(preferred) {
+    return load(signal => {
+      const request = { signal }
+      window.dispatchEvent(new CustomEvent("aura:read-runs", { detail: request }))
+      return request.result
+    }, true, preferred)
+  }
+
   const file = get("input")
   get("#load").onclick = () => file.click()
-  file.onchange = async () => {
-    if (!file.files.length) return
-    try {
-      show(JSON.parse(await file.files[0].text()))
-    } catch {
-      get("#notice").textContent = "Could not read this file. Choose a runs.json file from AURA."
-      get("#notice").hidden = false
-    } finally {
-      file.value = ""
-    }
+  file.onchange = () => {
+    const selected = file.files[0]
+    file.value = ""
+    if (selected) return load(() => selected.text(), false)
   }
   if (inline) show(JSON.parse(document.getElementById("aura-data").textContent))
 })()

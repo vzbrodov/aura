@@ -34,8 +34,26 @@ class ScienceProject(unittest.TestCase):
             aura.attach(study)
         self.assertEqual(set(study.iterdir()), {notes, study / ".aura"})
         self.assertEqual(notes.read_text(), "Original notes")
+        index = json.loads((study / ".aura/runs.json").read_text())
+        self.assertEqual(
+            index, {"schema": "aura.runs.v1", "project": "existing", "runs": []}
+        )
         self.assertEqual((study / ".aura/.gitignore").read_text(), "*\n")
         self.assertTrue(aura.export(study).is_file())
+
+    def test_refresh_keeps_the_last_complete_index_if_export_fails(self):
+        index = self.project / ".aura/runs.json"
+        before = index.read_bytes()
+        self.sample("4")
+        with (
+            patch.object(Path, "replace", side_effect=OSError("Write failed")),
+            self.assertRaises(OSError),
+        ):
+            aura.export(self.project)
+        self.assertEqual(index.read_bytes(), before)
+        self.assertFalse(list(index.parent.glob("*.tmp")))
+        aura.export(self.project)
+        self.assertEqual(len(json.loads(index.read_text())["runs"]), 1)
 
     def test_compare(self):
         first, code = self.sample("6")
@@ -210,6 +228,7 @@ class ScienceProject(unittest.TestCase):
         tree = self.project
         client = "packages/client/"
         sidebar = client + "ui-sidebar/src/client/SidebarRoot.tsx"
+        preview = client + "ui-sidebar-documentpreview/src/client/index.ts"
         hero = client + "ui-conversation/src/client/skeleton/EmptyHero.tsx"
         locales = client + "ui-conversation/src/client/locales.ts"
         for name in (
@@ -223,6 +242,7 @@ class ScienceProject(unittest.TestCase):
             "apps/desktop/resources/icon.svg",
             client + "ui-primitives/src/client/FishLogo.tsx",
             sidebar,
+            preview,
             hero,
             locales,
         ):
@@ -230,6 +250,10 @@ class ScienceProject(unittest.TestCase):
             shutil.copyfile(harness.SOURCE / name, tree / name)
         harness.apply_aura(tree)
         self.assertEqual((tree / sidebar).read_text().count("aura:show-runs"), 1)
+        self.assertIn("'.aura/runs.json'", (tree / preview).read_text())
+        self.assertIn(
+            "'remote:workspaceFiles', 'uiSession'", (tree / preview).read_text()
+        )
         self.assertIn(
             "aura:show-runs", (tree / "apps/web/aura-research.js").read_text()
         )

@@ -23,6 +23,7 @@ def attach(path):
     store.mkdir(mode=0o700)
     (store / ".gitignore").write_text("*\n")
     (store / "runs").mkdir()
+    export(path)
 
 
 def new_project(path, example=False):
@@ -238,6 +239,16 @@ def metrics(folder):
     }
 
 
+def write_report_file(target, text):
+    # A workspace refresh should see either the old file or the complete new one.
+    temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        temporary.write_text(text, encoding="utf-8")
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def export(project):
     runs = []
     for file in sorted((project / ".aura/runs").glob("*/run.json"), reverse=True):
@@ -248,14 +259,14 @@ def export(project):
     data = {"schema": "aura.runs.v1", "project": project.name, "runs": runs}
     dest = project / ".aura"
     encoded = json.dumps(data, allow_nan=False).replace("<", r"\u003c")
-    (dest / "runs.json").write_text(encoded)
+    write_report_file(dest / "runs.json", encoded)
     template = (ROOT / "ui/report.html").read_text(encoding="utf-8")
     script = (ROOT / "ui/research.js").read_text(encoding="utf-8")
     html = template.replace("/* AURA_SCRIPT */", script).replace(
         "/* AURA_DATA */", encoded
     )
     report = dest / "report.html"
-    report.write_text(html, encoding="utf-8")
+    write_report_file(report, html)
     return report
 
 
