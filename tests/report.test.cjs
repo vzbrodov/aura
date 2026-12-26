@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict")
 const { execFileSync } = require("node:child_process")
-const { mkdtempSync, readFileSync, readdirSync, rmSync } = require("node:fs")
+const { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } = require("node:fs")
 const { createRequire, stripTypeScriptTypes } = require("node:module")
 const { tmpdir } = require("node:os")
 const { join, resolve } = require("node:path")
@@ -137,6 +137,7 @@ test("Standard delegates to four science presets with separate tool lists", () =
     assert.deepEqual(plugin(role, "tool-web"),
       role.id === "aura-literature" ? {search: true, fetch: false} : undefined)
     assert.ok(role.plugins.every(row => row.name.endsWith("/dsh-" + row.id)))
+    if (role.id === "aura-repro") assert.match(plugin(role, "persona").prefix, /count cells from 1/)
   }
 })
 
@@ -901,6 +902,902 @@ test("Study runs cells in order, saves results, and restarts without stale varia
   dialog.close()
 })
 
+test("Study restores cell order from a draft and runs and saves the reordered notebook", async t => {
+  const project = mkdtempSync(join(tmpdir(), "aura-order-"))
+  t.after(() => rmSync(project, {recursive:true, force:true}))
+  const read = projectService(project, "owner", "auraStudy")
+  let pending
+  const {open, get, window, dialog} = workspace(t, undefined, "study",
+    (...args) => (pending = read(...args)), undefined, projectService(project, "owner", "auraCell"))
+  const cells = () => JSON.parse(readFileSync(join(project, "order.ipynb"), "utf8")).cells
+  const actions = n => get("#cells section:nth-child(" + n + ") select")
+  function choose(n, value) {
+    const menu = actions(n)
+    assert.equal(menu.disabled, false)
+    menu.value = value
+    menu.dispatchEvent(new window.Event("change"))
+  }
+  function edit(n, value) {
+    const editor = get("#cells section:nth-child(" + n + ") textarea")
+    editor.value = value
+    editor.oninput()
+  }
+  open()
+  get("#new-book input").value = "order"
+  await get("#new-book form").onsubmit({preventDefault() {}})
+  const initial = cells()[0]
+  assert.equal(actions(1).querySelector('[value="up"]').disabled, true)
+  edit(1, "x + 1")
+  choose(1, "code-below")
+  edit(2, "x = 41")
+  choose(2, "up")
+  choose(1, "markdown-above")
+  edit(1, "# Check")
+  assert.equal(actions(3).querySelector('[value="down"]').disabled, true)
+  assert.deepEqual(cells(), [initial])
+  dialog.close()
+  open()
+  await pending
+  await settled()
+  await get('[data-path="order.ipynb"]').onclick()
+  assert.equal(get('[aria-label="code cell 2"]').value, "x = 41")
+  window.confirm = () => false
+  choose(1, "delete")
+  assert.equal(get("#facts").textContent, "3 cells")
+  window.confirm = () => true
+  const running = get("#all").onclick()
+  assert.equal(actions(1).disabled, true)
+  await running
+  assert.equal(get("#cells section:last-child .output").textContent, "42")
+  const saving = get("#store").onclick()
+  assert.equal(actions(1).disabled, true)
+  await saving
+  const saved = cells()
+  assert.deepEqual(saved.map(c => c.source), ["# Check", "x = 41", "x + 1"])
+  assert.equal(saved[2].id, initial.id)
+  assert.equal(new Set(saved.map(c => c.id)).size, 3)
+  choose(1, "delete")
+  choose(1, "down")
+  assert.equal(get("#cells section:first-child .output").textContent, "42")
+  await get("#store").onclick()
+  assert.deepEqual(cells(), [saved[2], saved[1]])
+  choose(1, "delete")
+  choose(1, "delete")
+  assert.equal(get("#all").disabled, true)
+  await get("#store").onclick()
+  assert.deepEqual(cells(), [])
+  get("#code").click()
+  assert.equal(get("#all").disabled, false)
+  dialog.close()
+})
+
+function captureCheckDownload(window, get) {
+  let file, name
+  window.URL.createObjectURL = blob => { file = blob; return "blob:check" }
+  window.HTMLAnchorElement.prototype.click = function() { name = this.download }
+  return async format => {
+    file = name = undefined
+    if (get("#check-formats").hidden) get("#export-check").click()
+    const button = get("#check-formats " + (format === "html" ? "button" : "button:last-child"))
+    await button.onclick()
+    assert.ok(file, get("footer").textContent)
+    assert.ok(name.endsWith("." + format))
+    const reader = new window.FileReader()
+    const text = new Promise(resolve => { reader.onload = () => resolve(reader.result) })
+    reader.readAsText(file)
+    return {name, text:await text}
+  }
+}
+
+test("Check outputs isolates Python state, stops on error and leaves the notebook untouched", async t => {
+  const project = mkdtempSync(join(tmpdir(), "aura-check-book-"))
+  t.after(() => rmSync(project, {recursive:true, force:true}))
+  const evaluate = projectService(project, "owner", "auraCell")
+  const requests = []
+  const {open, get, window, dialog} = workspace(t, undefined, "study",
+    projectService(project, "owner", "auraStudy"), undefined, (...args) => {
+      requests.push(JSON.parse(args[1]))
+      return evaluate(...args)
+    })
+  open()
+  get("#new-book input").value = "state"
+  await get("#new-book form").onsubmit({preventDefault() {}})
+  const first = get("#cells textarea")
+  const check = get("#check-outputs")
+  window.confirm = () => true
+  first.value = "hidden = 40"
+  first.oninput()
+  await get("#all").onclick()
+  const interactive = requests[0].tab
+  first.value = "hidden + 2"
+  first.oninput()
+  get("#code").click()
+  const second = get("#cells section:last-child textarea")
+  second.value = "6 * 7"
+  second.oninput()
+  await get("#all").onclick()
+  await get("#store").onclick()
+  const path = join(project, "state.ipynb")
+  const before = readFileSync(path, "utf8")
+  window.confirm = () => false
+  await check.onclick()
+  assert.equal(requests.length, 3)
+  window.confirm = () => true
+  await check.onclick()
+  assert.equal(requests.length, 5)
+  assert.notEqual(requests[3].tab, interactive)
+  assert.equal(requests[3].previous, 0)
+  assert.equal(requests[4].action, "reset")
+  assert.equal(requests[4].tab, requests[3].tab)
+  assert.match(get("#output-check").textContent, /failed at cell 1.*1 not run/)
+  assert.match(get('[data-comparison="failed"] pre').textContent, /NameError/)
+  get("#review-check").click()
+  assert.match(get("#request").textContent, /Cell 1 · failed/)
+  assert.doesNotMatch(get("#request").textContent, /NameError/)
+  get("#check-excerpts").click()
+  assert.match(get("#request").textContent, /NameError/)
+  const download = captureCheckDownload(window, get)
+  const failed = JSON.parse((await download("json")).text)
+  assert.equal(failed.status, "failed")
+  assert.deepEqual(failed.cells.map(entry => entry.state), ["failed", "skipped"])
+  assert.equal(failed.cells[0].excerpts, undefined)
+  get("#check-formats input").click()
+  assert.match((await download("json")).text, /NameError/)
+  assert.equal(get("#cells .output").textContent, "42")
+  assert.equal(get("#store").disabled, true)
+  assert.match(get("#kernel").textContent, /\[3\]/)
+  first.value = "while True: pass"
+  first.oninput()
+  assert.equal(get("#output-check").hidden, true)
+  assert.equal(get("#check-context").hidden, true)
+  assert.doesNotMatch(get("#request").textContent, /NameError|Cell 1 · failed/)
+  const running = check.onclick()
+  assert.equal(get("#interrupt").textContent, "Stop check")
+  assert.equal(get("#all").disabled, true)
+  get("#interrupt").click()
+  await running
+  assert.match(get("#output-check").textContent, /Check stopped.*1 without a response.*1 not run/)
+  const stopped = JSON.parse((await download("json")).text)
+  assert.equal(stopped.status, "stopped")
+  assert.equal(stopped.unsaved, true)
+  assert.equal(get("#check-formats input").checked, false)
+  assert.deepEqual(stopped.cells.map(entry => entry.state), ["unconfirmed", "skipped"])
+  assert.equal(get("#review-check"), null)
+  assert.equal(get("#store").disabled, false)
+  first.value = "hidden + 3"
+  first.oninput()
+  await get("#cells section button").onclick()
+  assert.equal(get("#cells .output").textContent, "43")
+  assert.equal(requests.at(-1).tab, interactive)
+  assert.equal(requests.at(-1).previous, 3)
+  assert.equal(readFileSync(path, "utf8"), before)
+  dialog.close()
+})
+
+test("Output checks distinguish changed plots, missing and hidden outputs, and never grant trust", async t => {
+  const cells = [
+    {type:"code", source:"a", count:7, output:"42"},
+    {type:"markdown", source:"Notes"},
+    {type:"code", source:"b", count:2, output:"42", images:["YQ=="]},
+    {type:"code", source:"c", count:null},
+    {type:"code", source:"d", count:4, output:"[Rich output hidden]", hiddenOutput:true}
+  ]
+  const calls = []
+  const {open, get, window, dialog} = workspace(t, undefined, "study", async (_, payload) => ({
+    ok:true, value:JSON.stringify(JSON.parse(payload).action === "list"
+      ? {entries:[{name:"plot.ipynb",kind:"text"}]} : {kind:"notebook", language:"python", cells})
+  }), undefined, async (_, payload) => {
+    const req = JSON.parse(payload)
+    calls.push(req)
+    const value = {a:"42", b:"42", c:"<script>untrusted</script>", d:"[Rich output hidden]"}[req.source]
+    return {ok:true, value:JSON.stringify({count:req.previous+1, value, images:req.source === "b" ? ["Yg=="] : []})}
+  })
+  open()
+  await settled()
+  await get('[data-path="plot.ipynb"]').onclick()
+  window.confirm = () => true
+  await get("#check-outputs").onclick()
+  assert.deepEqual(calls.slice(0,4).map(req => req.previous), [0,1,2,3])
+  assert.equal(calls[4].action, "reset")
+  assert.equal(get("#output-check button").textContent, "View cell 3")
+  assert.deepEqual([...dialog.querySelectorAll("[data-comparison]")].map(el => el.dataset.comparison),
+    ["same","changed","new","hidden"])
+  assert.equal(get('[data-comparison="new"] pre').textContent, "<script>untrusted</script>")
+  assert.equal(get("#cells script"), null)
+  assert.match(get('[data-comparison="changed"] summary').textContent, /PNG changed/)
+  get("#output-check button").click()
+  assert.equal(get('[data-comparison="changed"] details').open, true)
+  assert.equal(get("#store").disabled, true)
+  window.confirm = () => false
+  await get("#all").onclick()
+  assert.equal(calls.length, 5)
+  get('[aria-label="Dismiss output check"]').click()
+  assert.equal(get("[data-comparison]"), null)
+  assert.equal(get("#output-check").hidden, true)
+  dialog.close()
+})
+
+test("Review check previews only this tab's findings and appends to chat on explicit request", async t => {
+  const cells = [
+    {type:"markdown", source:"Private note"},
+    {type:"code", source:"private_code()", count:1, output:"head\nprivate value", images:["YQ=="]}
+  ]
+  const {open, get, window, dialog, select} = workspace(t, undefined, "study", async (_, payload) => {
+    const {action, path} = JSON.parse(payload)
+    const result = action === "list" ? {entries:[{name:"check.ipynb"},{name:"next.py"}]} :
+      path === "next.py" ? {text:"pass", revision:"r"} : {kind:"notebook", language:"python", cells}
+    return {ok:true, value:JSON.stringify(result)}
+  }, undefined, async () => ({ok:true, value:JSON.stringify({
+    count:1, value:"head\n<img src=x>fresh value", images:["Yg=="]
+  })}))
+  const drafts = []
+  window.addEventListener("aura:draft-review", ({detail}) => {
+    drafts.push({session:detail.session, text:detail.text})
+    detail.applied = true
+  })
+  Object.defineProperty(get(".layout"), "clientWidth", {value:375})
+  open()
+  await settled()
+  await get('[data-path="check.ipynb"]').onclick()
+  get("#question").value = "What changed?"
+  get("#question").oninput()
+  window.confirm = () => true
+  await get("#check-outputs").onclick()
+  assert.equal(get("#agents").hidden, true)
+  get("#review-check").click()
+  assert.equal(get("#agents").hidden, false)
+  assert.equal(get("#prompt").open, true)
+  assert.equal(get("#role").value, "aura-repro")
+  assert.equal(get("#check-excerpts").checked, false)
+  const summary = get("#request").textContent
+  assert.match(summary, /Fresh Python run · 1 changed/)
+  assert.match(summary, /Cell 2 · text and PNG changed on output line 2/)
+  assert.match(summary, /What changed\?$/)
+  assert.doesNotMatch(summary, /private|fresh value|last two runs/i)
+  get("#check-excerpts").click()
+  const detailed = get("#request").textContent
+  assert.match(detailed, /private value/)
+  assert.match(detailed, /<img src=x>fresh value/)
+  assert.doesNotMatch(detailed, /Private note|private_code|YQ==|Yg==/)
+  assert.equal(get("#request img"), null)
+  get('[data-role="aura-code"]').click()
+  assert.doesNotMatch(get("#request").textContent, /fresh value/)
+  get('[data-role="aura-repro"]').click()
+  await get('[data-path="next.py"]').onclick()
+  assert.equal(get("#check-context").hidden, true)
+  assert.doesNotMatch(get("#request").textContent, /fresh value|check.ipynb/)
+  get('[data-tab="check.ipynb"] [role=tab]').click()
+  assert.equal(get("#request").textContent, detailed)
+  get("#remove-check").click()
+  assert.doesNotMatch(get("#request").textContent, /Fresh Python run|fresh value/)
+  get("#review-check").click()
+  assert.equal(get("#request").textContent, summary)
+  assert.equal(drafts.length, 0)
+  get("#draft-request").click()
+  assert.deepEqual(drafts, [{session:"alpha", text:summary}])
+  assert.equal(dialog.open, false)
+  open()
+  assert.equal(get("#check-context").hidden, false)
+  assert.equal(get("main").hidden, false)
+  get('[aria-label="Dismiss output check"]').click()
+  assert.equal(get("#check-context").hidden, true)
+  assert.doesNotMatch(get("#request").textContent, /Fresh Python run/)
+  select("beta")
+  await settled()
+  assert.equal(get("#request").textContent, "")
+})
+
+test("Review check prioritizes failures and differences and bounds large reports", async t => {
+  const cells = Array.from({length:14}, (_, i) => ({
+    type:"code", source:String(i), count:i < 10 ? null : i, output:i < 10 ? "" : "old"
+  }))
+  const {open, get, window} = workspace(t, undefined, "study", async (_, payload) => ({
+    ok:true, value:JSON.stringify(JSON.parse(payload).action === "list"
+      ? {entries:[{name:"long.ipynb"}]} : {kind:"notebook", language:"julia", cells})
+  }), undefined, async (_, payload) => {
+    const {source, previous} = JSON.parse(payload)
+    const result = source === "12" ? {problem:"x".repeat(5000) + "Failure"} : {value:"y".repeat(5000)}
+    return {ok:true, value:JSON.stringify({...result, count:previous+1})}
+  })
+  open()
+  await settled()
+  await get('[data-path="long.ipynb"]').onclick()
+  window.confirm = () => true
+  await get("#check-outputs").onclick()
+  get("#review-check").click()
+  get("#check-excerpts").click()
+  const prompt = get("#request").textContent
+  assert.match(prompt, /Fresh Julia run.*1 not run\nCell 13 · failed/)
+  assert.match(prompt, /Failure/)
+  assert.match(prompt, /Cell 11 · text changed/)
+  assert.equal(prompt.match(/^Cell /gm).length, 8)
+  assert.match(prompt, /Additional findings omitted · 5/)
+  assert.ok(prompt.length < 1600)
+  get("#code").click()
+  assert.equal(get("#draft-request").disabled, true)
+  assert.equal(get("#check-context").hidden, true)
+})
+
+test("Notebook reports keep every code cell, escape project text and only export excerpts on request", async t => {
+  const path = "star <img src=x>.ipynb"
+  const cells = [
+    {type:"markdown", source:"unpublished note"},
+    {type:"code", source:"secret = 7", count:1, output:""},
+    ...Array.from({length:10}, (_, i) => ({
+      type:"code", source:"secret + " + i, count:i+2, output:"head\nold value", images:["YWJjZA=="]
+    }))
+  ]
+  let calls = 0
+  const {open, get, window} = workspace(t, undefined, "study", async (_, payload) => ({
+    ok:true, value:JSON.stringify(JSON.parse(payload).action === "list"
+      ? {entries:[{name:path}]} : {kind:"notebook", language:"python", cells})
+  }), undefined, async (_, payload) => {
+    const {previous} = JSON.parse(payload)
+    calls++
+    return {ok:true, value:JSON.stringify({count:previous+1,
+      value:previous ? "head\n</pre><script>bad()</script>new value" : "", images:[]})}
+  })
+  window.TextEncoder = TextEncoder
+  Object.defineProperty(window.crypto, "subtle", {value:crypto.subtle})
+  open()
+  await settled()
+  await get("[data-path]").onclick()
+  window.confirm = () => true
+  const download = captureCheckDownload(window, get)
+  const running = get("#check-outputs").onclick()
+  assert.equal(get("#export-check"), null)
+  await running
+  const before = calls
+  const {text, name} = await download("json")
+  assert.doesNotMatch(name, /[< >:]/)
+  const report = JSON.parse(text)
+  assert.equal(report.schema, "aura.notebook-check.v1")
+  assert.equal(report.notebook, path)
+  assert.equal(report.status, "completed")
+  assert.equal(report.unsaved, false)
+  assert.equal(report.counts.changed, 10)
+  assert.equal(report.cells.length, 11)
+  assert.equal(report.cells[0].cell, 2)
+  assert.equal(report.cells[0].state, "same")
+  assert.equal(report.cells[10].cell, 12)
+  assert.equal(report.cells[10].firstChangedLine, 2)
+  assert.equal(report.cells[10].pngChanged, true)
+  const code = JSON.stringify(["Python", cells.slice(1).map(cell => cell.source)])
+  assert.equal(report.codeSha256, require("node:crypto").createHash("sha256").update(code).digest("hex"))
+  assert.doesNotMatch(text, /secret|unpublished|old value|new value|YWJjZA==/)
+  assert.doesNotMatch((await download("html")).text, /old value|new value/)
+  get("#check-formats input").click()
+  const detailed = JSON.parse((await download("json")).text)
+  assert.equal(detailed.cells[10].excerpts.previous, "head\nold value")
+  assert.equal(detailed.started, report.started)
+  assert.equal(detailed.finished, report.finished)
+  const html = (await download("html")).text
+  const doc = new window.DOMParser().parseFromString(html, "text/html")
+  assert.equal(doc.querySelector("script,img"), null)
+  assert.equal(doc.querySelector("h1").textContent, path)
+  assert.equal(doc.querySelectorAll("tbody tr").length, 11)
+  assert.match(doc.body.textContent, /<script>bad\(\)<\/script>new value/)
+  assert.doesNotMatch(html, /secret|unpublished|YWJjZA==/)
+  assert.equal(calls, before)
+  assert.equal(get("#store").disabled, true)
+  get("#code").click()
+  assert.equal(get("#export-check"), null)
+})
+
+test("Notebook reports distinguish a disconnected interpreter from a failed cell", async t => {
+  const cells = ["a", "b", "c"].map(source => ({type:"code", source}))
+  const {open, get, window} = workspace(t, undefined, "study", async (_, payload) => ({
+    ok:true, value:JSON.stringify(JSON.parse(payload).action === "list"
+      ? {entries:[{name:"x.ipynb"}]} : {kind:"notebook", language:"julia", cells})
+  }), undefined, async (_, payload) => ({ok:true, value:JSON.stringify(
+    JSON.parse(payload).previous ? {error:"Private host error"} : {count:1, value:"7"})}))
+  open()
+  await settled()
+  await get('[data-path="x.ipynb"]').onclick()
+  window.confirm = () => true
+  await get("#check-outputs").onclick()
+  const download = captureCheckDownload(window, get)
+  const {text} = await download("json")
+  const report = JSON.parse(text)
+  assert.equal(report.status, "interrupted")
+  assert.equal(report.codeSha256, null)
+  assert.deepEqual(report.cells.map(cell => cell.state), ["new", "unconfirmed", "skipped"])
+  assert.doesNotMatch(text, /Private host error/)
+  assert.equal(get("#review-check"), null)
+})
+
+function loadSavedCheck(get, report, file) {
+  const input = get('#output-check input[type="file"]')
+  Object.defineProperty(input, "files", {configurable:true, value:[file || {
+    size:1024, text:async () => JSON.stringify(report)
+  }]})
+  return input.onchange()
+}
+
+test("Checks track one selected data file and distinguish changes within and between runs", async t => {
+  const project = mkdtempSync(join(tmpdir(), "aura-input-"))
+  t.after(() => rmSync(project, {recursive:true, force:true}))
+  const file = join(project, "flux.csv")
+  const original = "hour,flux\n1,11\n2,9\n"
+  writeFileSync(file, original)
+  writeFileSync(join(project, "other.csv"), original)
+  const service = projectService(project, "owner", "auraStudy")
+  const evaluate = projectService(project, "owner", "auraCell")
+  let pending, runs = 0
+  const {open, get, window, dialog} = workspace(t, undefined, "study",
+    (...args) => (pending = service(...args)), undefined, (...args) => {
+      if (JSON.parse(args[1]).action === "execute") runs++
+      return evaluate(...args)
+    })
+  window.confirm = () => true
+  open()
+  await pending
+  await settled()
+  await get('[data-path="flux.csv"]').onclick()
+  get("#use").click()
+  get("#new-book input").value = "light"
+  await get("#new-book form").onsubmit({preventDefault() {}})
+  const track = get("#check-input input")
+  assert.equal(track.checked, false)
+  assert.equal(get("#check-input code").textContent, "flux.csv")
+  const code = get("#cells textarea")
+  code.value = 'from pathlib import Path\nPath("flux.csv").read_text()'
+  code.oninput()
+  const download = captureCheckDownload(window, get)
+  const check = async () => {
+    await get("#check-outputs").onclick()
+    return JSON.parse((await download("json")).text)
+  }
+  const legacy = await check()
+  assert.equal(legacy.input, undefined)
+  track.click()
+  const first = await check()
+  const hash = require("node:crypto").createHash("sha256").update(original).digest("hex")
+  assert.deepEqual(first.input, {path:"flux.csv", beforeSha256:hash, afterSha256:hash})
+  const html = (await download("html")).text
+  assert.ok(html.includes(hash) && html.includes("flux.csv"))
+  assert.doesNotMatch(html + JSON.stringify(first), /hour,flux/)
+  get("#review-check").click()
+  assert.match(get("#request").textContent, /Tracked input "flux.csv"/)
+  await get('[data-path="other.csv"]').onclick()
+  get("#use").click()
+  get('[data-tab="light.ipynb"] [role=tab]').click()
+  assert.equal(track.checked, false)
+  assert.equal(get("#check-input code").textContent, "other.csv")
+  assert.match(get(".tracked-input").textContent, /^flux\.csv/)
+  get('[data-tab="flux.csv"] [role=tab]').click()
+  get("#use").click()
+  get('[data-tab="light.ipynb"] [role=tab]').click()
+  assert.equal(track.checked, true)
+  const compare = async (saved, pattern) => {
+    await loadSavedCheck(get, saved)
+    assert.match(get("#check-comparison").textContent, pattern)
+  }
+  await compare(legacy, /No input tracked in saved check/)
+  await compare(first, /Same input across checks/)
+  await compare({...first, input:{...first.input, path:"other.csv"}}, /Different input paths/)
+  writeFileSync(file, original.replace("11","10"))
+  const second = await check()
+  assert.notEqual(first.input.beforeSha256, second.input.beforeSha256)
+  await compare(first, /Input changed between checks/)
+  code.value = 'from pathlib import Path\nPath("flux.csv").write_text("changed")'
+  code.oninput()
+  const changed = await check()
+  assert.notEqual(changed.input.beforeSha256, changed.input.afterSha256)
+  assert.match(get(".tracked-input").textContent, /Input changed during check/)
+  await compare(second, /inconclusive/)
+  code.value = 'from pathlib import Path\nPath("flux.csv").unlink()'
+  code.oninput()
+  const missing = await check()
+  assert.equal(missing.input.afterSha256, null)
+  assert.equal(missing.status, "completed")
+  await compare(missing, /inconclusive/)
+  const before = runs
+  await get("#check-outputs").onclick()
+  assert.equal(runs, before)
+  assert.match(get("footer").textContent, /Check not started/)
+  track.click()
+  code.value = "42"
+  code.oninput()
+  assert.equal((await check()).input, undefined)
+  await compare(first, /No input tracked in current check/)
+  dialog.close()
+})
+
+test("Notebook checks match multiple inputs by path and keep partial results when a file disappears", async t => {
+  const project = mkdtempSync(join(tmpdir(), "aura-inputs-"))
+  t.after(() => rmSync(project, {recursive:true, force:true}))
+  writeFileSync(join(project, "flux.csv"), "12")
+  writeFileSync(join(project, "gain.tsv"), "3")
+  writeFileSync(join(project, "ignore.py"), "pass")
+  const evaluate = projectService(project, "owner", "auraCell")
+  const service = projectService(project, "owner", "auraStudy")
+  const reads = []
+  let executions = 0
+  const {open, get, window, dialog} = workspace(t, undefined, "study", (...args) => {
+    const {action, path} = JSON.parse(args[1])
+    if (action === "fingerprint") reads.push(path)
+    return service(...args)
+  }, undefined, (...args) => {
+    if (JSON.parse(args[1]).action === "execute") executions++
+    return evaluate(...args)
+  })
+  window.TextEncoder = TextEncoder
+  Object.defineProperty(window.crypto, "subtle", {value:crypto.subtle})
+  window.confirm = () => true
+  open()
+  const create = async name => {
+    get("#new-book input").value = name
+    await get("#new-book form").onsubmit({preventDefault() {}})
+  }
+  await create("product")
+  const pick = get("#choose-inputs")
+  await pick.onclick()
+  const choice = path => get('#input-options input[value="' + path + '"]')
+  assert.equal(choice("ignore.py"), null)
+  choice("flux.csv").click()
+  const filter = get("#input-filter")
+  filter.value = "GAIN"
+  filter.oninput()
+  assert.equal(choice("flux.csv"), null)
+  choice("gain.tsv").click()
+  get("#inputs-done").click()
+  assert.match(pick.textContent, /2/)
+  await create("separate")
+  await get("#choose-inputs").onclick()
+  assert.equal(get("#input-options input:checked"), null)
+  get('[data-tab="product.ipynb"] [role=tab]').click()
+  const code = get("#cells textarea")
+  code.value = 'from pathlib import Path\nint(Path("flux.csv").read_text()) * int(Path("gain.tsv").read_text())'
+  code.oninput()
+  const download = captureCheckDownload(window, get)
+  const check = async () => {
+    await get("#check-outputs").onclick()
+    return JSON.parse((await download("json")).text)
+  }
+  window.confirm = message => { assert.match(message, /flux\.csv\ngain\.tsv/); return false }
+  await get("#check-outputs").onclick()
+  assert.deepEqual(reads, [])
+  window.confirm = () => true
+  const first = await check()
+  assert.deepEqual(reads, ["flux.csv", "gain.tsv", "flux.csv", "gain.tsv"])
+  assert.equal(first.input, undefined)
+  assert.deepEqual(first.inputs.map(item => item.path), ["flux.csv", "gain.tsv"])
+  const html = (await download("html")).text
+  for (const item of first.inputs) assert.ok(html.includes(item.path) && html.includes(item.beforeSha256))
+  get("#review-check").click()
+  assert.match(get("#request").textContent, /Tracked input "flux.csv".*\nTracked input "gain.tsv"/)
+  writeFileSync(join(project, "flux.csv"), "13")
+  const second = await check()
+  assert.notEqual(second.cells[0].outputSha256, first.cells[0].outputSha256)
+  await loadSavedCheck(get, {...first, inputs:first.inputs.toReversed()})
+  const rows = [...get(".input-diff").children]
+  assert.deepEqual(rows.map(row => row.textContent), ["flux.csvChanged", "gain.tsvSame"])
+  get(".check-stats input").click()
+  assert.deepEqual(rows.map(row => row.hidden), [false, true])
+  await loadSavedCheck(get, {...first, inputs:undefined, input:first.inputs[0]})
+  assert.match(get(".input-diff").textContent, /gain.tsvCurrent check only/)
+  const extra = {...first.inputs[0], path:"<img src=x>.fits"}
+  await loadSavedCheck(get, {...first, inputs:[extra, ...first.inputs]})
+  assert.match(get(".input-diff").textContent, /<img src=x>.fitsSaved check only/)
+  assert.equal(get(".input-diff img"), null)
+  assert.equal(reads.length, 8)
+  for (const patch of [{inputs:[]}, {input:first.inputs[0]}, {inputs:[extra, extra]},
+    {inputs:Array.from({length:17}, (_, i) => ({...extra, path:i+".csv"}))}]) {
+    await loadSavedCheck(get, {...first, ...patch})
+    assert.ok(get("#check-comparison [role=alert]"))
+  }
+  code.value = 'from pathlib import Path\nPath("flux.csv").unlink()'
+  code.oninput()
+  const missing = await check()
+  assert.equal(missing.inputs[0].afterSha256, null)
+  assert.match(pick.textContent, /1 unavailable/)
+  assert.equal(missing.inputs[1].afterSha256, first.inputs[1].beforeSha256)
+  assert.ok(get(".tracked-group").open)
+  await loadSavedCheck(get, second)
+  assert.match(get(".input-diff").textContent, /flux.csvCurrent check · Final input hash unavailable.*gain.tsvSame/)
+  await get("#check-outputs").onclick()
+  assert.equal(executions, 3)
+  assert.match(get("footer").textContent, /Check not started.*flux.csv/)
+  await pick.onclick()
+  assert.ok(choice("flux.csv").checked)
+  get("#clear-inputs").click()
+  assert.equal(get("#input-options input:checked"), null)
+  assert.equal(choice("flux.csv"), null)
+  get("#inputs-done").click()
+  assert.equal(JSON.parse((await download("json")).text).inputs.length, 2)
+  dialog.close()
+})
+
+test("Remembering inputs is an explicit notebook edit and reopening never reads data or runs code", async t => {
+  const project = mkdtempSync(join(tmpdir(), "aura-remember-"))
+  t.after(() => rmSync(project, {recursive:true, force:true}))
+  const file = join(project, "saved.ipynb")
+  const data = join(project, "flux.csv")
+  writeFileSync(data, "hour,flux\n1,11\n")
+  writeFileSync(join(project, "offset.tsv"), "123")
+  const service = projectService(project, "owner", "auraStudy")
+  const actions = []
+  let pending
+  const {open, get, window, dialog} = workspace(t, undefined, "study", (...args) => {
+    actions.push(JSON.parse(args[1]).action)
+    return pending = service(...args)
+  }, undefined, () => assert.fail("Unexpected notebook execution"))
+  open()
+  await pending
+  await settled()
+  get("#new-book input").value = "saved"
+  await get("#new-book form").onsubmit({preventDefault() {}})
+  const pick = () => get("#choose-inputs").onclick()
+  const original = readFileSync(file, "utf8")
+  await pick()
+  get('#input-options input[value="flux.csv"]').click()
+  assert.equal(get("#store").disabled, true)
+  const remember = get("#remember-inputs")
+  remember.click()
+  assert.match(get("#input-privacy").textContent, /Anyone with the notebook/)
+  assert.equal(get("#store").disabled, false)
+  assert.ok(get('[data-tab="saved.ipynb"][data-edited]'))
+  remember.click()
+  assert.equal(get("#store").disabled, true)
+  assert.equal(get('[data-tab="saved.ipynb"][data-edited]'), null)
+  remember.click()
+  get('#input-options input[value="offset.tsv"]').click()
+  get("#inputs-done").click()
+  assert.equal(readFileSync(file, "utf8"), original)
+  await get("#store").onclick()
+  const saved = JSON.parse(readFileSync(file, "utf8"))
+  assert.deepEqual(saved.metadata.aura, {check_inputs:["flux.csv", "offset.tsv"]})
+  assert.deepEqual(saved.cells, JSON.parse(original).cells)
+  const reopen = async () => {
+    get('[aria-label="Close saved.ipynb"]').click()
+    await get('[data-path="saved.ipynb"]').onclick()
+  }
+  rmSync(data)
+  await reopen()
+  assert.match(get("#choose-inputs").textContent, /2 · 1 unavailable/)
+  assert.equal(get("#store").disabled, true)
+  await pick()
+  assert.ok(get("#remember-inputs").checked)
+  const missing = get('#input-options input[value="flux.csv"]')
+  assert.ok(missing.checked)
+  assert.match(missing.parentElement.textContent, /Unavailable/)
+  missing.click()
+  assert.equal(get("#store").disabled, false)
+  assert.doesNotMatch(get("#choose-inputs").textContent, /unavailable/)
+  missing.click()
+  assert.equal(get("#store").disabled, true)
+  missing.click()
+  await get("#store").onclick()
+  await reopen()
+  assert.match(get("#choose-inputs").textContent, /1 · Saved/)
+  window.confirm = message => {
+    assert.match(message, /offset.tsv/)
+    assert.doesNotMatch(message, /flux.csv/)
+    return false
+  }
+  await get("#check-outputs").onclick()
+  assert.ok(!actions.includes("fingerprint"))
+  await pick()
+  get("#remember-inputs").click()
+  assert.match(get("#input-privacy").textContent, /remove the stored paths/)
+  await get("#store").onclick()
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).metadata.aura, undefined)
+  assert.match(get("#choose-inputs").textContent, /1/)
+  await reopen()
+  assert.equal(get("#choose-inputs").textContent, "Check inputs")
+  dialog.close()
+})
+
+test("Invalid notebook input metadata cannot be enabled by ordinary cell edits", async t => {
+  const saved = []
+  const {open, get} = workspace(t, undefined, "study", async (_, payload) => {
+    const request = JSON.parse(payload)
+    if (request.action === "save") saved.push(request)
+    return {ok:true, value:JSON.stringify(request.action === "list" ? {entries:[{name:"bad.ipynb"}]} :
+      request.action === "files" ? {paths:["data.csv"]} :
+      {kind:"notebook", inputSettingsError:true, language:"python", cells:[{type:"code", source:"1"}]})}
+  })
+  open()
+  await settled()
+  await get('[data-path="bad.ipynb"]').onclick()
+  assert.match(get("#choose-inputs").textContent, /Invalid list/)
+  await get("#choose-inputs").onclick()
+  get("#input-options input").click()
+  assert.ok(get("#remember-inputs").disabled)
+  assert.match(get("#input-privacy").textContent, /ignored/)
+  get("#cells textarea").value = "2"
+  get("#cells textarea").oninput()
+  await get("#store").onclick()
+  assert.equal(saved.length, 1)
+  assert.equal("checkInputs" in saved[0], false)
+})
+
+test("Check input picker enforces its limit and ignores an earlier file list after reopening", async t => {
+  let release, calls = 0
+  const paths = Array.from({length:17}, (_, i) => "data/" + i + ".fits")
+  const {open, get, window} = workspace(t, undefined, "study", async (_, payload) => {
+    const {action} = JSON.parse(payload)
+    if (action === "files" && !calls++) await new Promise(resolve => {release = resolve})
+    return {ok:true, value:JSON.stringify(action === "list" ? {entries:[{name:"test.ipynb"}]} :
+      action === "files" ? {paths} : {kind:"notebook", language:"python", cells:[]})}
+  })
+  open()
+  await settled()
+  await get('[data-path="test.ipynb"]').onclick()
+  const pending = get("#choose-inputs").onclick()
+  get("#input-filter").dispatchEvent(new window.KeyboardEvent("keydown", {key:"Escape", bubbles:true}))
+  assert.equal(get("#input-picker").hidden, true)
+  await get("#choose-inputs").onclick()
+  const boxes = [...get("#input-options").querySelectorAll("input")]
+  for (const box of boxes) box.click()
+  assert.ok(boxes[16].disabled)
+  assert.equal(boxes.filter(box => box.checked).length, 16)
+  boxes[0].click()
+  assert.equal(boxes[16].disabled, false)
+  release()
+  await pending
+  assert.equal(get("#input-options input"), boxes[0])
+})
+
+test("Stopping during an input read never starts a cell or invalidates completed results", async t => {
+  let reads = 0, release, runs = 0
+  const {open, get, window} = workspace(t, undefined, "study", async (_, payload) => {
+    const {action} = JSON.parse(payload)
+    if (action === "fingerprint" && ++reads !== 2) await new Promise(resolve => { release = resolve })
+    return {ok:true, value:JSON.stringify(action === "list" ? {entries:[{name:"test.ipynb"}]} :
+      action === "fingerprint" ? {sha256:"a".repeat(64)} :
+      {kind:"notebook", language:"python", cells:[{type:"code", source:"42"}]})}
+  }, undefined, async (_, payload) => {
+    if (JSON.parse(payload).action === "execute") runs++
+    return {ok:true, value:JSON.stringify({count:1, value:"42", images:[]})}
+  })
+  window.confirm = () => true
+  open()
+  await settled()
+  get("#input").value = "data.csv"
+  await get('[data-path="test.ipynb"]').onclick()
+  get("#check-input input").click()
+  const stop = async () => {
+    const pending = get("#check-outputs").onclick()
+    await settled()
+    get("#interrupt").click()
+    release()
+    await pending
+  }
+  await stop()
+  assert.equal(runs, 0)
+  assert.equal(get("#output-check").hidden, true)
+  await stop()
+  assert.equal(runs, 1)
+  const download = captureCheckDownload(window, get)
+  const report = JSON.parse((await download("json")).text)
+  assert.equal(report.status, "completed")
+  assert.equal(report.input.afterSha256, null)
+  await loadSavedCheck(get, report)
+  assert.ok(get("#check-comparison table"))
+})
+
+test("Compare pairs moved Python cells and distinguishes fresh results from notebook statuses", async t => {
+  const project = mkdtempSync(join(tmpdir(), "aura-pair-"))
+  t.after(() => rmSync(project, {recursive:true, force:true}))
+  const evaluate = projectService(project, "owner", "auraCell")
+  let calls = 0
+  const {open, get, window, dialog} = workspace(t, undefined, "study",
+    projectService(project, "owner", "auraStudy"), undefined, (...args) => { calls++; return evaluate(...args) })
+  window.TextEncoder = TextEncoder
+  Object.defineProperty(window.crypto, "subtle", {value:crypto.subtle})
+  window.confirm = () => true
+  open()
+  get("#new-book input").value = "repeat"
+  await get("#new-book form").onsubmit({preventDefault() {}})
+  const first = get("#cells textarea")
+  first.value = "40 + 2"
+  first.oninput()
+  get("#code").click()
+  const second = get("#cells section:last-child textarea")
+  second.value = "100"
+  second.oninput()
+  await get("#store").onclick()
+  await get("#check-outputs").onclick()
+  const download = captureCheckDownload(window, get)
+  const saved = JSON.parse((await download("json")).text)
+  assert.equal(saved.cells[0].state, "new")
+  assert.equal(saved.cells[0].outputSha256, require("node:crypto").createHash("sha256")
+    .update(JSON.stringify(["42", []])).digest("hex"))
+  assert.ok(saved.cells.every(entry => entry.cellKey))
+  await get("#all").onclick()
+  get("#restart").click()
+  const move = get("#cells section:first-child select")
+  move.value = "down"
+  move.onchange()
+  second.value = "101"
+  second.oninput()
+  await get("#check-outputs").onclick()
+  const before = calls
+  await loadSavedCheck(get, saved)
+  let panel = get("#check-comparison")
+  assert.match(panel.textContent, /Code changed.*Paired by cell ID/)
+  assert.match(panel.textContent, /1 status change.*1 of 2 fresh outputs differ/)
+  const rows = [...panel.querySelectorAll("tbody tr")]
+  assert.deepEqual(rows.map(row => [...row.cells].map(cell => cell.textContent)), [
+    ["2 → 1", "No baseline", "No baseline", "Different"],
+    ["1 → 2", "No baseline", "Matched", "Same"]
+  ])
+  rows[1].querySelector("button").click()
+  assert.equal(dialog.getRootNode().activeElement, first)
+  assert.equal(calls, before)
+  assert.equal(get("#store").disabled, false)
+  get('[aria-label="Remove comparison"]').click()
+  assert.equal(panel.hidden, true)
+  assert.ok(get("#export-check"))
+  get("#code").click()
+  await get("#check-outputs").onclick()
+  await loadSavedCheck(get, saved)
+  panel = get("#check-comparison")
+  assert.match(panel.textContent, /Paired by cell ID.*1 unpaired/)
+  assert.equal(panel.querySelectorAll("tbody tr").length, 3)
+  const newer = JSON.parse((await download("json")).text)
+  newer.cells[1].outputSha256 = "0".repeat(64)
+  await loadSavedCheck(get, newer)
+  assert.match(panel.textContent, /Paired by code order/)
+  panel.querySelector(".check-stats input").click()
+  const visible = [...panel.querySelectorAll("tbody tr:not([hidden])")]
+  assert.equal(visible.length, 1)
+  assert.match(visible[0].textContent, /Different/)
+  dialog.close()
+})
+
+test("Compare accepts legacy reports, checks counts and ignores stale or unrelated files", async t => {
+  const cells = [{type:"markdown", source:"Notes"}, {type:"code", source:"42", output:"42", count:1}]
+  const {open, get, window} = workspace(t, undefined, "study", async (_, payload) => ({
+    ok:true, value:JSON.stringify(JSON.parse(payload).action === "list"
+      ? {entries:[{name:"test.ipynb"}]} : {kind:"notebook", language:"python", cells})
+  }), undefined, async () => ({ok:true, value:JSON.stringify({count:1, value:"42", images:[]})}))
+  window.TextEncoder = TextEncoder
+  Object.defineProperty(window.crypto, "subtle", {value:crypto.subtle})
+  window.confirm = () => true
+  open()
+  await settled()
+  await get('[data-path="test.ipynb"]').onclick()
+  await get("#check-outputs").onclick()
+  const download = captureCheckDownload(window, get)
+  const saved = JSON.parse((await download("json")).text)
+  const panel = get("#check-comparison")
+  saved.cells = [{cell:1, state:"same", excerpts:{fresh:"<script>private</script>"}}]
+  await loadSavedCheck(get, saved)
+  assert.match(panel.textContent, /Same code.*Paired by code order.*1 → 2/)
+  assert.match(panel.textContent, /No paired output hashes/)
+  assert.doesNotMatch(panel.textContent, /private/)
+  await loadSavedCheck(get, {...saved, codeSha256:null})
+  assert.match(panel.textContent, /Code hash unavailable.*By cell number only.*2 unpaired/)
+  for (const patch of [{schema:"bad"}, {language:"julia"}, {notebook:"other.ipynb"},
+    {input:{path:"../data.csv", beforeSha256:"a".repeat(64), afterSha256:null}},
+    {input:{path:"data.csv", beforeSha256:"a".repeat(64), afterSha256:"invalid"}},
+    {started:"unknown"}, {counts:{}}, {cells:[{cell:2,state:"__proto__"}]},
+    {cells:[{cell:2,state:"same", outputSha256:"invalid"}]}, {status:"failed"},
+    {cells:[{cell:2,state:"same"},{cell:2,state:"same"}], counts:{...saved.counts,same:2}}]) {
+    await loadSavedCheck(get, {...saved, ...patch})
+    assert.ok(panel.querySelector("[role=alert]"))
+    assert.equal(panel.querySelector("table"), null)
+  }
+  await loadSavedCheck(get, null, {size:5*1024*1024, text:() => assert.fail("Oversize report read")})
+  assert.match(panel.textContent, /4 MiB/)
+  let resolve
+  const slow = () => loadSavedCheck(get, null, {size:100, text:() => new Promise(done => {resolve = done})})
+  const reading = slow()
+  await loadSavedCheck(get, saved)
+  resolve("invalid")
+  await reading
+  assert.ok(panel.querySelector("table"))
+  const last = slow()
+  get("#code").click()
+  resolve(JSON.stringify(saved))
+  await last
+  assert.equal(get("#check-comparison"), null)
+  assert.equal(get("#check-context").hidden, true)
+})
+
 test("notebook processes isolate two tabs, refuse unconfirmed code and stop on reset", async t => {
   const project = mkdtempSync(join(tmpdir(), "aura-tabs-"))
   t.after(() => rmSync(project, {recursive:true, force:true}))
@@ -918,10 +1815,52 @@ test("notebook processes isolate two tabs, refuse unconfirmed code and stop on r
   assert.match((await send(a, "x", {previous:2})).error, /closed/)
 })
 
-test("Julia notebook reads one request at a time and keeps state after an error", async t => {
-  const julia = execFileSync("python3", ["-c", "import aura; print(aura.julia_executable() or '')"],
+function juliaExecutable() {
+  return execFileSync("python3", ["-c", "import aura; print(aura.julia_executable() or '')"],
     {cwd:root, encoding:"utf8", stdio:["ignore","pipe","inherit"]}).trim()
-  if (!julia) return t.skip("Julia is not installed")
+}
+
+test("Check outputs compares Julia values in order and releases the temporary interpreter", async t => {
+  if (!juliaExecutable()) return t.skip("Julia is not installed")
+  const project = mkdtempSync(join(tmpdir(), "aura-check-julia-"))
+  t.after(() => rmSync(project, {recursive:true, force:true}))
+  const evaluate = projectService(project, "owner", "auraCell")
+  const cells = [
+    {type:"code", source:"period = 4", count:4, output:"4"},
+    {type:"code", source:"3 * period", count:9, output:"18"}
+  ]
+  let tab, closing
+  const {open, get, window, dialog} = workspace(t, undefined, "study", async (_, payload) => ({
+    ok:true, value:JSON.stringify(JSON.parse(payload).action === "list"
+      ? {entries:[{name:"curve.ipynb",kind:"text"}]} : {kind:"notebook", language:"julia", cells})
+  }), undefined, (...args) => {
+    const req = JSON.parse(args[1])
+    if (req.action === "reset") return closing = evaluate(...args)
+    tab = req.tab
+    return evaluate(...args)
+  })
+  open()
+  await settled()
+  await get('[data-path="curve.ipynb"]').onclick()
+  window.confirm = () => true
+  await get("#check-outputs").onclick()
+  assert.match(get("#output-check").textContent, /1 matched.*1 changed/)
+  assert.match(get('[data-comparison="changed"] small').textContent, /line 1/)
+  assert.equal(get('[data-comparison="changed"] pre').textContent, "12")
+  assert.equal(get("#cells section:last-child .output").textContent, "18")
+  assert.equal(get("#restart").disabled, true)
+  assert.equal(get("#store").disabled, true)
+  assert.ok(closing)
+  await closing
+  const after = await evaluate("alpha", JSON.stringify({
+    tab, action:"execute", path:"curve.ipynb", source:"period", language:"julia", confirmed:true, previous:2
+  }), AbortSignal.timeout(90000))
+  assert.match(JSON.parse(after.value).error, /closed/)
+  dialog.close()
+})
+
+test("Julia notebook reads one request at a time and keeps state after an error", async t => {
+  if (!juliaExecutable()) return t.skip("Julia is not installed")
   const project = mkdtempSync(join(tmpdir(), "aura-julia-"))
   const evaluate = projectService(project, "owner", "auraCell")
   const tab = crypto.randomUUID()

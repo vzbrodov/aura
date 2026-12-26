@@ -46,9 +46,13 @@ class NotebookTests(unittest.TestCase):
                 {"type": "markdown", "source": "# Notes"},
             ],
         }
-        self.assertIn("revision", self.request("save", **fields))
+        saved = self.request("save", **fields)
+        self.assertIn("revision", saved)
         self.assertIn("error", self.request("save", **fields))
         result = self.request("open")["cells"]
+        self.assertEqual(saved["cellKeys"], [cell["cellKey"] for cell in result])
+        self.assertEqual(opened["cells"][0]["cellKey"], result[0]["cellKey"])
+        self.assertNotEqual(result[0]["cellKey"], result[1]["cellKey"])
         self.assertEqual(result[0]["output"], "5")
         self.assertEqual(result[1]["source"], "# Notes")
 
@@ -77,6 +81,134 @@ class NotebookTests(unittest.TestCase):
         edits[0]["source"] = "changed"
         self.request("save", revision=saved["revision"], language="python", cells=edits)
         self.assertEqual(json.loads(path.read_bytes())["cells"][0]["outputs"], [])
+
+    def test_remembered_paths_round_trip_without_changing_other_metadata(self):
+        self.request("create", language="julia")
+        path = self.project / self.name
+        doc = json.loads(path.read_bytes())
+        doc["metadata"]["aura"] = {"custom": {"version": 2}}
+        path.write_text(json.dumps(doc))
+        (self.project / "data").mkdir()
+        (self.project / "data/звезда.csv").write_text("x,y\n1,2\n")
+        (self.project / "link.fit").symlink_to(self.project / "data/звезда.csv")
+        (self.project / "outside").symlink_to(self.project / "data")
+        paths = ["data/звезда.csv", "missing.tsv", "link.fit", "outside/звезда.csv"]
+        original = self.request("open")
+        fields = {"language": "julia", "cells": original["cells"]}
+        self.request("save", revision=original["revision"], checkInputs=paths, **fields)
+        saved = json.loads(path.read_bytes())
+        self.assertEqual(saved["metadata"]["aura"]["check_inputs"], paths)
+        self.assertEqual(saved["cells"], doc["cells"])
+        opened = self.request("open")
+        self.assertEqual(opened["checkInputs"], paths)
+        self.assertEqual(opened["unavailableInputs"], paths[1:])
+        stale = self.request("save", revision=original["revision"], checkInputs=[], **fields)
+        self.assertIn("error", stale)
+        edited = self.request("save", revision=opened["revision"], **fields)
+        self.assertEqual(json.loads(path.read_bytes()), saved)
+        self.request("save", revision=edited["revision"], checkInputs=[], **fields)
+        self.assertEqual(json.loads(path.read_bytes()), doc)
+
+    def test_invalid_input_paths_are_ignored_on_open_and_rejected_on_save(self):
+        self.request("create", language="python")
+        path = self.project / self.name
+        doc = json.loads(path.read_bytes())
+        doc["metadata"]["aura"] = {"check_inputs": ["good.csv", "../private.csv"]}
+        path.write_text(json.dumps(doc))
+        original = path.read_bytes()
+        opened = self.request("open")
+        self.assertTrue(opened["inputSettingsError"])
+        self.assertNotIn("checkInputs", opened)
+        fields = dict(language="python", cells=opened["cells"], revision=opened["revision"])
+        for paths in (
+            None, "x.csv", [None], ["/x.csv"], ["../x.csv"], [".aura/x.csv"],
+            ["data/.secret.tsv"], ["a\\b.csv"], ["x.py"], ["a.csv", "a.csv"],
+            [f"{i}.csv" for i in range(17)],
+        ):
+            with self.subTest(paths=paths):
+                self.assertIn("error", self.request("save", checkInputs=paths, **fields))
+                self.assertEqual(path.read_bytes(), original)
+        self.request("save", **fields)
+        self.assertEqual(json.loads(path.read_bytes()), doc)
+
+    def test_reorder_preserves_legacy_cells_and_hidden_data(self):
+        path = self.project / self.name
+        note = {
+            "cell_type": "markdown",
+            "metadata": {"tags": ["observations"]},
+            "source": ["![star](attachment:star.png)"],
+            "attachments": {"star.png": {"image/png": "AA=="}},
+        }
+        code = {
+            "cell_type": "code",
+            "metadata": {"custom": 5},
+            "source": "plot()",
+            "execution_count": 4,
+            "outputs": [
+                {
+                    "output_type": "display_data",
+                    "metadata": {},
+                    "data": {"text/html": "<b>plot</b>"},
+                }
+            ],
+        }
+        raw = {"cell_type": "raw", "metadata": {}, "source": "Appendix"}
+        doc = {
+            "nbformat": 4,
+            "nbformat_minor": 4,
+            "metadata": {},
+            "cells": [note, code, raw, {**code, "metadata": {"custom": 6}}],
+        }
+        path.write_text(json.dumps(doc))
+        opened = self.request("open")
+        cells = opened["cells"]
+        saved = self.request(
+            "save",
+            language="python",
+            revision=opened["revision"],
+            order=[3, None, 0, 1],
+            cells=[cells[3], {"type": "code", "source": "x = 2"}, cells[0], cells[1]],
+        )
+        self.assertIn("revision", saved)
+        after = json.loads(path.read_bytes())["cells"]
+        self.assertEqual(after[0], doc["cells"][3])
+        self.assertEqual(after[2:], [note, code])
+        self.assertNotIn("id", after[1])
+        self.assertEqual(after[1]["outputs"], [])
+
+    def test_invalid_cell_order_cannot_replace_notebook(self):
+        self.request("create", language="python")
+        path = self.project / self.name
+        before = path.read_bytes()
+        opened = self.request("open")
+        for order in ([0, 0], [True], [1], [-1], ["0"], [], None):
+            with self.subTest(order=order):
+                saved = self.request(
+                    "save",
+                    language="python",
+                    revision=opened["revision"],
+                    order=order,
+                    cells=opened["cells"] * (2 if order == [0, 0] else 1),
+                )
+                self.assertIn("error", saved)
+                self.assertEqual(path.read_bytes(), before)
+
+    def test_check_keys_follow_moved_cells_and_ignore_ambiguous_ids(self):
+        cells = [
+            {"cell_type": "code", "source": "1", "id": key}
+            for key in ["first", "dup", "dup", None, "bad id", "last"]
+        ]
+        path = self.project / self.name
+        path.write_text(json.dumps({"nbformat": 4, "cells": cells}))
+        opened = self.request("open")
+        keys = [cell.get("cellKey") for cell in opened["cells"]]
+        self.assertRegex(keys[0], "^[0-9a-f]{64}$")
+        self.assertEqual(keys[1:5], [None] * 4)
+        saved = self.request(
+            "save", revision=opened["revision"], language="python",
+            order=[5, 0], cells=[opened["cells"][5], opened["cells"][0]],
+        )
+        self.assertEqual(saved["cellKeys"], [keys[5], keys[0]])
 
     def execute(self, command, cells):
         data = b"".join(base64.b64encode(cell.encode()) + b"\n" for cell in cells)

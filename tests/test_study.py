@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import subprocess
@@ -30,6 +31,36 @@ class Study(unittest.TestCase):
             cwd=self.root,
         )
         return json.loads(result.stdout)
+
+    def test_fingerprint_reads_exact_file_bytes_without_returning_contents(self):
+        folder = self.root / "data"
+        folder.mkdir()
+        for name, content in (
+            ("measurements.csv", b"\xef\xbb\xbfa,b\r\n1,2\r\n"),
+            ("series.tsv", b"x\ty\n"),
+            ("stars.FITS", bytes(range(256)) * 5000),
+        ):
+            (folder / name).write_bytes(content)
+            self.assertEqual(
+                self.request("fingerprint", "data/" + name),
+                {"sha256": hashlib.sha256(content).hexdigest()},
+            )
+
+    def test_fingerprint_only_accepts_bounded_unlinked_project_data(self):
+        (self.root / "link.csv").symlink_to(self.file)
+        (self.root / "hard.csv").hardlink_to(self.file)
+        (self.root / "dir").symlink_to(self.root)
+        (self.root / "test.csv").touch()
+        (self.root / ".private.csv").touch()
+        os.mkfifo(self.root / "pipe.csv")
+        with (self.root / "large.fit").open("wb") as stream:
+            stream.truncate(512 * 1024 * 1024 + 1)
+        for path in (
+            "", "light.py", "link.csv", "hard.csv", "dir/test.csv", "pipe.csv",
+            "large.fit", ".private.csv", "../study/test.csv", str(self.root / "test.csv"),
+        ):
+            with self.subTest(path=path):
+                self.assertIn("error", self.request("fingerprint", path))
 
     def test_quick_open_only_lists_visible_project_files(self):
         folder = self.root / "src"

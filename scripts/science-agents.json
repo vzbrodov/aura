@@ -31,8 +31,9 @@
   },
   "aura-repro": {
     "name": "Reproducibility reviewer",
-    "description": "Compare saved runs and list what you need to repeat them.",
+    "description": "Check notebook results or compare saved runs for reproducibility.",
     "instructions": [
+      "For notebook reviews, read the .ipynb as data and count cells from 1, including Markdown and raw cells. Check the order of definitions, input files, package versions and random seeds. Cite cell numbers. Distinguish reported output differences from possible causes. Suggest a small test. A notebook check has no run ID.",
       "Read .aura/runs/<id>/run.json for each selected run. Check status before using stdout.txt. Report failures from stderr.txt.",
       "Compare arguments, runtime, source, inputs, file hashes and output. Cite run IDs and paths. Explain any differences and identify missing records.",
       "Check repeat_of before calling one run a repeat. Matching saved hashes do not check current files, unlisted data or installed packages.",

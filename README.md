@@ -153,6 +153,147 @@ a name and choose Python or Julia. Opening a notebook does not run code.
    or Cmd+S inside a cell to save the code, notes and results.
    To remove saved results, choose **Clear outputs** and save again.
 
+Use **Actions** on a cell to insert code or Markdown above or below it,
+move it up or down, or delete it. Moving a cell keeps its results and
+metadata. **Run all** follows the new order. Moving or deleting cells
+leaves variables in memory until you restart the interpreter.
+
+### Check notebook outputs
+
+Choose **Check outputs** to run the current code, including unsaved edits,
+in order in a fresh Python or Julia interpreter. Review the code before
+confirming each check. It can still write files and use the network.
+AURA keeps your working interpreter, cell results and draft intact.
+**Stop check** ends only the temporary interpreter.
+
+The summary counts matches, changes and cells without a previous result.
+Choose **View cell** to see the fresh output below the original. A check
+stops at the first error. For example, if a calculation depends on a
+variable from a deleted cell, you can see where the fresh run fails.
+
+Study compares displayed text exactly and compares PNG files byte for
+byte. Hidden outputs are marked separately. A different timestamp or PNG
+metadata can cause a difference even when the numbers agree. Matching
+outputs alone cannot verify the data, environment or scientific method.
+
+### Track notebook inputs
+
+In the notebook, choose **Check inputs**. Filter the project files by
+name, select up to 16 CSV, TSV or uncompressed FITS files and choose
+**Done**. By default each tab keeps its own selection until you close
+or reload it. **Clear all** removes the selection for future checks.
+You can also open a data file, choose **Use as run input** and toggle
+**Track input during checks** in the notebook. Choosing another script
+input leaves the files already selected for that notebook in place.
+
+To reuse the selection, enable **Save paths in notebook** and choose
+**Save notebook**. AURA stores only project-relative paths in
+`metadata.aura.check_inputs`. Anyone with the notebook can see those
+paths. While the option is on, saving the notebook also saves changes
+to the selection. To remove stored paths and keep the current selection
+for this tab, turn the option off and save again.
+
+On reopening, Study restores the paths and checks their directory
+entries without reading the data or running code. Open **Check inputs**
+to see which paths are unavailable. Restore the file or deselect it
+and choose a replacement. Save the notebook to keep the new selection.
+Study ignores invalid lists and preserves them during ordinary edits.
+
+**Check outputs** lists the paths for confirmation, then reads each
+file on the project host before and after execution. Each file must be
+a regular project file up to 512 MiB without links. If an initial read
+fails, no cells run. If a final read fails, Study marks that hash as
+unavailable and continues with the other files. Stopping the check
+leaves any remaining hashes unavailable.
+
+Study reads the files one at a time. Tracking does not pass paths to
+your code or establish which files it used. A change reversed between
+two reads can go undetected.
+
+### Keep an output check
+
+Before editing or running another cell, select **Export** in the check
+summary. **Download HTML** saves a printable report that opens offline.
+**Download JSON** saves the same findings for use in a script. Both
+include the project-relative notebook path, the language, UTC times,
+whether the notebook had unsaved edits and a result for every code cell.
+Cell numbers include Markdown and raw cells. After a stop or a lost
+connection, **Unconfirmed** means Study requested execution but did not
+receive a result. The code may have changed files.
+
+The report omits cell source and plots. Select **Include output excerpts**
+to add short samples of changed text and the end of an error message.
+This setting is separate from the chat preview. Check the path and any
+excerpts before sharing a report.
+
+The JSON schema is `aura.notebook-check.v1`. When the browser supports
+Web Crypto, `codeSha256` identifies the code at the start of the check.
+It hashes the UTF-8 bytes of `JSON.stringify([language, sources])`, where
+`language` is `"Python"` or `"Julia"` and `sources` is an array of code
+cell strings in order. It excludes notes, outputs and input files.
+The field is `null` if the browser cannot compute the hash.
+When tracking is on, both exports include project-relative paths and
+SHA-256 hashes of the file bytes. For one file, the JSON object `input`
+contains `path`, `beforeSha256` and `afterSha256`. The last value is
+`null` when unavailable. For multiple files, `inputs` is an array of
+these objects. With tracking off, both fields are omitted.
+
+### Compare two notebook checks
+
+1. After **Check outputs**, choose **Export** and **Download JSON**.
+2. Make your changes and check the notebook again. Choose **Compare**
+   and open the earlier JSON file for the same notebook path and language.
+   Study reads the file locally. Comparing reports runs no code.
+3. Read **Saved** and **Current** to see how each fresh run compared with
+   the outputs in its own notebook. **Output** compares the two fresh
+   results directly when both hashes are available. For example, two
+   cells marked **No baseline** can still have different fresh outputs.
+4. Choose **Changes only** to hide unchanged files and cells. Click a cell number
+   to go to its current location. An arrow shows a move from the saved
+   position to the current one.
+
+Study pairs tracked files by project-relative path, regardless of
+selection order. It compares a file across checks only if the before and
+after hashes match within each check. **Saved check only** and **Current
+check only** identify differences in selection. They do not establish
+that the file was added or deleted. Missing hashes and changes during
+execution are flagged separately.
+You can still compare cells with an older report that has no input data.
+
+Study pairs cells by unique Jupyter IDs. If IDs are missing and the code
+hashes agree, it can pair code cells in order. When only cell numbers
+are available, check for insertions and moves before interpreting the
+statuses. Study skips direct output comparison in this case. Older JSON
+reports without output hashes still show the two sets of statuses.
+
+JSON reports can include `cellKey`, the SHA-256 of a unique Jupyter cell
+ID, and `outputSha256`, the SHA-256 of the UTF-8 encoding of
+`JSON.stringify([text, images])` for a successful fresh execution. Here
+`text` is the displayed text and `images` contains the ordered base64
+PNG strings. Hashes can reveal whether a guessed value matches a result.
+Check reports before sharing them, even when excerpts are off.
+
+### Ask about an output check
+
+After a check finishes or a cell fails, choose **Review check**. Study
+opens **Reproducibility** in the agent panel and shows a request preview.
+It includes the notebook path, tracked file paths and their status,
+a summary and up to eight cell findings, with
+failures and changes first. Cell numbers start at 1 and include Markdown
+and raw cells.
+
+Use **Include output excerpts** to add short samples of changed text or
+an error. This option starts off. Check the preview for private data.
+The request does not embed plots or cell source. The agent can read the
+saved notebook when you send the request.
+
+Add your question and save any edits before choosing **Draft in chat**.
+Review the draft in Standard mode and send it when ready. Changing the
+notebook or starting another run clears the check from the agent panel.
+Any text you already copied into chat stays in the draft.
+
+### Notebook sessions
+
 Each open notebook has its own interpreter. You can switch tabs and keep
 using the same variables. **Restart** clears the variables and keeps the
 output on screen. **Stop and reset** ends a running cell and clears the

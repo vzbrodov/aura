@@ -1,9 +1,12 @@
 """Read and update Jupyter v4 files without loading a notebook or running its code."""
 
 import base64
+import hashlib
 import json
+import re
 import secrets
 import struct
+from collections import Counter
 
 LIMIT = 4 * 1024 * 1024
 
@@ -51,6 +54,20 @@ def language(doc):
     return next((key for key in ("python", "julia") if name.startswith(key)), "")
 
 
+def cell_keys(doc):
+    """Match cells across edits without putting user-defined IDs in reports."""
+    ids = [cell.get("id") if isinstance(cell, dict) else None for cell in doc["cells"]]
+    counts = Counter(value for value in ids if isinstance(value, str))
+    return [
+        hashlib.sha256(value.encode()).hexdigest()
+        if isinstance(value, str)
+        and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", value)
+        and counts[value] == 1
+        else None
+        for value in ids
+    ]
+
+
 def view(doc):
     cells = []
     remaining = 256 * 1024
@@ -63,6 +80,7 @@ def view(doc):
             raise ValueError("Invalid notebook cell.")
         source = lines(cell.get("source", ""))
         outputs, images = [], []
+        hidden = False
         for output in cell.get("outputs", []):
             if not isinstance(output, dict):
                 raise TypeError("Invalid notebook output.")
@@ -81,10 +99,12 @@ def view(doc):
                 if image and len(images) < 20:
                     images.append(image)
                 else:
+                    hidden = True
                     outputs.append("[Image hidden]")
             elif isinstance(data, dict) and "text/plain" in data:
                 outputs.append(lines(data["text/plain"]))
             else:
+                hidden = True
                 outputs.append("[Rich output hidden]")
         output = "\n".join(outputs)
         remaining -= len(source) + len(output)
@@ -96,9 +116,13 @@ def view(doc):
                 "source": source,
                 "output": output,
                 "images": images,
+                "hiddenOutput": hidden,
                 "count": cell.get("execution_count"),
             }
         )
+    for cell, key in zip(cells, cell_keys(doc)):
+        if key:
+            cell["cellKey"] = key
     return {"kind": "notebook", "cells": cells, "language": language(doc)}
 
 
@@ -146,15 +170,27 @@ def results(result):
 
 
 def update(doc, changes):
-    cells = doc["cells"]
+    original = doc["cells"]
     edits = changes.get("cells")
     lang = changes.get("language")
     if (
         lang not in ("python", "julia")
         or not isinstance(edits, list)
-        or not len(cells) <= len(edits) <= 1000
+        or len(edits) > 1000
     ):
         raise ValueError("Check the notebook language and cells.")
+    # Positions refer to the revision checked by study.py, including for
+    # older notebooks without cell IDs. Only explicit ordering can delete.
+    if "order" in changes:
+        order = changes["order"]
+        if not isinstance(order, list) or len(order) != len(edits):
+            raise ValueError("Check the notebook cell order.")
+    else:
+        if len(edits) < len(original):
+            raise ValueError("Missing notebook cells.")
+        order = list(range(len(original))) + [None] * (len(edits) - len(original))
+    seen = set()
+    cells = []
     if lang != language(doc) or not doc.get("metadata", {}).get("kernelspec"):
         meta = doc.setdefault("metadata", {})
         if lang != language(doc):
@@ -164,9 +200,9 @@ def update(doc, changes):
             "language": lang,
             "display_name": "Python 3" if lang == "python" else "Julia",
         }
-    for i, edit in enumerate(edits):
+    for index, edit in zip(order, edits):
         kind = edit["type"]
-        if i == len(cells):
+        if index is None:
             if kind not in ("code", "markdown"):
                 raise ValueError("Choose a code or Markdown cell.")
             cell = {"cell_type": kind, "metadata": {}, "source": ""}
@@ -174,8 +210,12 @@ def update(doc, changes):
                 cell["id"] = secrets.token_hex(8)
             if kind == "code":
                 cell.update(execution_count=None, outputs=[])
-            cells.append(cell)
-        cell = cells[i]
+        else:
+            if type(index) is not int or not 0 <= index < len(original) or index in seen:
+                raise ValueError("Invalid or duplicate notebook cell position.")
+            seen.add(index)
+            cell = original[index]
+        cells.append(cell)
         if cell["cell_type"] != kind:
             raise ValueError("The cell type changed. Open the notebook again.")
         source = lines(edit["source"])
@@ -188,5 +228,6 @@ def update(doc, changes):
                 cell.update(outputs=results(result), execution_count=result["count"])
             elif changed or edit.get("clear"):
                 cell.update(outputs=[], execution_count=None)
+    doc["cells"] = cells
     view(doc)
     return json.dumps(doc, ensure_ascii=False, indent=1, allow_nan=False) + "\n"

@@ -107,6 +107,7 @@ class Preview(unittest.TestCase):
         result = self.request(path.name)
         self.assertEqual(result["cells"][0]["source"], "# Data\nNotes")
         self.assertEqual(result["cells"][1]["output"], "OK\n\n[Rich output hidden]\n42")
+        self.assertTrue(result["cells"][1]["hiddenOutput"])
         self.assertFalse((self.root / "side-effect").exists())
         self.assertIn("error", self.request(path.name, action="save"))
         path.write_text('{"nbformat":3}')
