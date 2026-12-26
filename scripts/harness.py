@@ -227,13 +227,18 @@ def add_chat_tools(tree):
 def add_project_service(tree):
     source = tree / "packages/api/workspace-files/src"
     service = source / "index.ts"
+    types = source / "types.ts"
     policy = tree / "packages/experimental/liveshare/src/endpoint-classification.ts"
     code = service.read_text(encoding="utf-8")
+    declarations = types.read_text(encoding="utf-8")
     rules = policy.read_text(encoding="utf-8")
     anchor = "export class WorkspaceFiles extends TypertRemoteService {"
+    error_map = "  interface RemoteErrorDetailsMap {"
     rule = "  'workspaceFiles/changes': 'owner-only',"
     if code.count(anchor) != 1 or rules.count(rule) != 1:
         raise ValueError("Cannot locate the workspace service or its access rules.")
+    if declarations.count(error_map) != 1:
+        raise ValueError("Cannot locate the workspace service error types.")
     scripts = ROOT / "scripts"
     method = (scripts / "project-methods.ts").read_text(encoding="utf-8")
     host = (scripts / "project-host.ts").read_text(encoding="utf-8")
@@ -250,6 +255,12 @@ def add_project_service(tree):
     service.write_text(
         "import { runAuraProject } from './aura-project.ts'\n"
         + code.replace(anchor, anchor + "\n" + method),
+        encoding="utf-8",
+    )
+    types.write_text(
+        declarations.replace(
+            error_map, error_map + "\n    'aura/forbidden': Record<string, never>"
+        ),
         encoding="utf-8",
     )
     policy.write_text(

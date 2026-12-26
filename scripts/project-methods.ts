@@ -20,7 +20,7 @@
 
   private async auraRequest(scope: WorkspaceFileScope, service: 'study' | 'papers' | 'run' | 'cell', payload: string, signal: AbortSignal): Promise<string> {
     if (this.ctx.invocation?.peer.principal.kind !== 'owner') {
-      throw new RemoteError('gateway/forbidden', 'Only the owner can use this project service.', {})
+      throw new RemoteError('aura/forbidden', 'Only the owner can use this project service.', {})
     }
     const fs = this.ctx.fs
     const root = await fs.resolve(scope.workspaceRoot, { signal })

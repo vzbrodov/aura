@@ -327,7 +327,14 @@ function projectService(project, kind = "owner", methodName = "auraPapers") {
   assert.ok(readFileSync(join(api, "index.ts"), "utf8").includes(method))
   const code = stripTypeScriptTypes("class Service {\n" + method.replaceAll("@Remote", "") + "}\n")
   const { runAuraProject } = require(join(api, "aura-project.ts"))
-  const Service = new Function("runAuraProject", "RemoteError", code + "return Service")(runAuraProject, Error)
+  class RemoteError extends Error {
+    constructor(code, message, details) {
+      super(message)
+      this.code = code
+      this.details = details
+    }
+  }
+  const Service = new Function("runAuraProject", "RemoteError", code + "return Service")(runAuraProject, RemoteError)
   const service = new Service()
   service.ctx = {
     invocation: {peer: {principal: {kind}}},
@@ -339,6 +346,14 @@ function projectService(project, kind = "owner", methodName = "auraPapers") {
     return {ok: true, value}
   }
 }
+
+test("all project services reject viewers with the AURA permission error", async () => {
+  const signal = new AbortController().signal
+  for (const method of ["auraPapers", "auraStudy", "auraRun", "auraCell"]) {
+    const call = projectService("", "viewer", method)
+    await assert.rejects(call("alpha", "{}", signal), {code: "aura/forbidden", details: {}})
+  }
+})
 
 test("the Papers form saves through the generated host using the session folder", async t => {
   const project = mkdtempSync(join(tmpdir(), "aura paper service "))
@@ -360,7 +375,6 @@ test("the Papers form saves through the generated host using the session folder"
   assert.equal(library.papers.length, 1)
   assert.match(library.papers[0].bibtex, /Hill, Ada and Ng, Sam/)
   const signal = new AbortController().signal
-  await assert.rejects(projectService(project, "viewer")("alpha", "{}", signal), /forbidden/)
   const invalid = await projectService(project)("alpha", JSON.stringify({action: "add", title: "Paper", year: "bad"}), signal)
   assert.match(JSON.parse(invalid.value).error, /four digits/)
 })
@@ -451,11 +465,8 @@ test("Study plots a light curve and edits a script through the owner service", a
   const project = join(scratch, "Star")
   execFileSync("python3", [join(root, "aura.py"), "demo", project], {stdio:"ignore"})
   const service = projectService(project, "owner", "auraStudy")
-  const viewer = projectService(project, "viewer", "auraStudy")
-  await assert.rejects(viewer("alpha", "{}", new AbortController().signal), /forbidden/)
   let pending
   const runner = projectService(project, "owner", "auraRun")
-  await assert.rejects(projectService(project, "viewer", "auraRun")("alpha", "{}", new AbortController().signal), /forbidden/)
   const {open, get, dialog} = workspace(t, undefined, "study",
     (...args) => (pending = service(...args)), runner)
   open()
@@ -840,7 +851,6 @@ test("Study runs cells in order, saves results, and restarts without stale varia
   execFileSync("python3", [join(root, "aura.py"), "demo", project], {stdio:"ignore"})
   const read = projectService(project, "owner", "auraStudy")
   const evaluate = projectService(project, "owner", "auraCell")
-  await assert.rejects(projectService(project, "viewer", "auraCell")("alpha", "{}", new AbortController().signal), /forbidden/)
   let pending, calls = 0
   const {open, get, window, dialog} = workspace(t, undefined, "study",
     (...args) => (pending = read(...args)),

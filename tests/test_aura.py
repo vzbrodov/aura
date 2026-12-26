@@ -252,6 +252,7 @@ class ScienceProject(unittest.TestCase):
             "apps/desktop/renderer/assets/welcome-brand.svg",
             "apps/desktop/resources/icon.svg",
             "packages/api/workspace-files/src/index.ts",
+            "packages/api/workspace-files/src/types.ts",
             "packages/bundle/web-app/presets/standard.patch.yml",
             "packages/api/workspace-files/tsconfig.host.json",
             "packages/experimental/liveshare/src/endpoint-classification.ts",
@@ -282,6 +283,7 @@ class ScienceProject(unittest.TestCase):
         host = tree / "packages/api/workspace-files/src"
         config = json.loads((host.parent / "tsconfig.host.json").read_text())
         self.assertIn("src/aura-project.ts", config["files"])
+        self.assertIn("'aura/forbidden': Record<string, never>", (host / "types.ts").read_text())
         self.assertIn("async auraCell(", (host / "index.ts").read_text())
         self.assertIn("async auraRun(", (host / "index.ts").read_text())
         self.assertIn("async auraStudy(", (host / "index.ts").read_text())
