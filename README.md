@@ -245,12 +245,19 @@ these objects. With tracking off, both fields are omitted.
    and open the earlier JSON file for the same notebook path and language.
    Study reads the file locally. Comparing reports runs no code.
 3. Read **Saved** and **Current** to see how each fresh run compared with
-   the outputs in its own notebook. **Output** compares the two fresh
-   results directly when both hashes are available. For example, two
-   cells marked **No baseline** can still have different fresh outputs.
-4. Choose **Changes only** to hide unchanged files and cells. Click a cell number
-   to go to its current location. An arrow shows a move from the saved
-   position to the current one.
+   the outputs in its own notebook. **Code** compares the cell text,
+   including comments and whitespace. **Output** compares the two fresh
+   results. A dash means the comparison is unavailable.
+4. Choose **Changes only** to hide unchanged files and cells. An edited
+   cell stays visible even if it produced the same result. Click a cell
+   number to go to its current location. An arrow shows a move from the
+   saved position to the current one. **Code cells reordered** means all
+   code cells matched and only their execution order changed.
+
+For example, replacing `40 + 2` with `6 * 7` in a cell with a stable ID
+shows **Edited** under **Code** and **Same** under **Output**. If the
+code is the same but the output differs, check earlier cells, tracked
+inputs and the interpreter environment.
 
 Study pairs tracked files by project-relative path, regardless of
 selection order. It compares a file across checks only if the before and
@@ -260,18 +267,24 @@ that the file was added or deleted. Missing hashes and changes during
 execution are flagged separately.
 You can still compare cells with an older report that has no input data.
 
-Study pairs cells by unique Jupyter IDs. If IDs are missing and the code
-hashes agree, it can pair code cells in order. When only cell numbers
-are available, check for insertions and moves before interpreting the
-statuses. Study skips direct output comparison in this case. Older JSON
-reports without output hashes still show the two sets of statuses.
+Study pairs cells by unique Jupyter IDs. If IDs are missing and the full
+code hashes agree, it can pair code cells in order. When the code changes,
+Study can still pair a cell missing an ID if its exact code appears once
+in each check. Ambiguous matches stay unpaired. For older reports, Study
+shows only the comparisons supported by the available hashes. When only
+cell numbers are available, check for insertions and moves before
+interpreting the statuses. Study skips direct output comparison in this case.
 
-JSON reports can include `cellKey`, the SHA-256 of a unique Jupyter cell
-ID, and `outputSha256`, the SHA-256 of the UTF-8 encoding of
-`JSON.stringify([text, images])` for a successful fresh execution. Here
-`text` is the displayed text and `images` contains the ordered base64
-PNG strings. Hashes can reveal whether a guessed value matches a result.
-Check reports before sharing them, even when excerpts are off.
+Each JSON cell entry can include these SHA-256 hashes of UTF-8 text.
+
+| Field | Text used for the hash |
+| --- | --- |
+| `cellKey` | The unique Jupyter cell ID. |
+| `sourceSha256` | `JSON.stringify(source)` for the code string at the start of the check, including cells that never ran. |
+| `outputSha256` | `JSON.stringify([text, images])` after a successful execution, using the displayed text and ordered base64 PNG strings. |
+
+Hashes can reveal whether a guessed value matches a cell's code or
+result. Check reports before sharing them, even when excerpts are off.
 
 ### Ask about an output check
 

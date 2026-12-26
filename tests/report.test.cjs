@@ -1015,6 +1015,8 @@ test("Check outputs isolates Python state, stops on error and leaves the noteboo
   await get("#new-book form").onsubmit({preventDefault() {}})
   const first = get("#cells textarea")
   const check = get("#check-outputs")
+  window.TextEncoder = TextEncoder
+  Object.defineProperty(window.crypto, "subtle", {value:crypto.subtle})
   window.confirm = () => true
   first.value = "hidden = 40"
   first.oninput()
@@ -1051,6 +1053,7 @@ test("Check outputs isolates Python state, stops on error and leaves the noteboo
   const failed = JSON.parse((await download("json")).text)
   assert.equal(failed.status, "failed")
   assert.deepEqual(failed.cells.map(entry => entry.state), ["failed", "skipped"])
+  assert.ok(failed.cells.every(entry => entry.sourceSha256 && !entry.outputSha256))
   assert.equal(failed.cells[0].excerpts, undefined)
   get("#check-formats input").click()
   assert.match((await download("json")).text, /NameError/)
@@ -1312,6 +1315,7 @@ test("Notebook reports distinguish a disconnected interpreter from a failed cell
   const report = JSON.parse(text)
   assert.equal(report.status, "interrupted")
   assert.equal(report.codeSha256, null)
+  assert.ok(report.cells.every(cell => cell.sourceSha256 === null))
   assert.deepEqual(report.cells.map(cell => cell.state), ["new", "unconfirmed", "skipped"])
   assert.doesNotMatch(text, /Private host error/)
   assert.equal(get("#review-check"), null)
@@ -1714,14 +1718,31 @@ test("Compare pairs moved Python cells and distinguishes fresh results from note
   const download = captureCheckDownload(window, get)
   const saved = JSON.parse((await download("json")).text)
   assert.equal(saved.cells[0].state, "new")
+  assert.equal(saved.cells[0].sourceSha256, require("node:crypto").createHash("sha256")
+    .update(JSON.stringify("40 + 2")).digest("hex"))
   assert.equal(saved.cells[0].outputSha256, require("node:crypto").createHash("sha256")
     .update(JSON.stringify(["42", []])).digest("hex"))
   assert.ok(saved.cells.every(entry => entry.cellKey))
+  first.value = "6 * 7"
+  first.oninput()
+  await get("#check-outputs").onclick()
+  await loadSavedCheck(get, saved)
+  assert.match(get(".check-stats").textContent, /0 status changes.*1 edited cell.*0 of 2 fresh outputs differ/)
+  get(".check-stats input").click()
+  const filtered = get("#check-comparison tbody").querySelectorAll("tr:not([hidden])")
+  assert.equal(filtered.length, 1)
+  assert.equal(filtered[0].querySelector("[data-change=edited]").textContent, "Edited")
+  assert.equal(filtered[0].lastElementChild.textContent, "Same")
+  first.value = "40 + 2"
+  first.oninput()
   await get("#all").onclick()
   get("#restart").click()
   const move = get("#cells section:first-child select")
   move.value = "down"
   move.onchange()
+  await get("#check-outputs").onclick()
+  await loadSavedCheck(get, saved)
+  assert.match(get("#check-comparison").textContent, /Code cells reordered.*Paired by cell ID/)
   second.value = "101"
   second.oninput()
   await get("#check-outputs").onclick()
@@ -1732,8 +1753,8 @@ test("Compare pairs moved Python cells and distinguishes fresh results from note
   assert.match(panel.textContent, /1 status change.*1 of 2 fresh outputs differ/)
   const rows = [...panel.querySelectorAll("tbody tr")]
   assert.deepEqual(rows.map(row => [...row.cells].map(cell => cell.textContent)), [
-    ["2 → 1", "No baseline", "No baseline", "Different"],
-    ["1 → 2", "No baseline", "Matched", "Same"]
+    ["2 → 1", "No baseline", "No baseline", "Edited", "Different"],
+    ["1 → 2", "No baseline", "Matched", "Same", "Same"]
   ])
   rows[1].querySelector("button").click()
   assert.equal(dialog.getRootNode().activeElement, first)
@@ -1757,6 +1778,51 @@ test("Compare pairs moved Python cells and distinguishes fresh results from note
   assert.equal(visible.length, 1)
   assert.match(visible[0].textContent, /Different/)
   dialog.close()
+})
+
+test("Compare uses unique code for missing IDs without reusing or overriding identified cells", async t => {
+  const key = "a".repeat(64)
+  const cells = ["α = 2", "3", "3", "4"].map(source => ({type:"code", source}))
+  cells[3].cellKey = key
+  const {open, get, window} = workspace(t, undefined, "study", async (_, payload) => ({
+    ok:true, value:JSON.stringify(JSON.parse(payload).action === "list"
+      ? {entries:[{name:"test.ipynb"}]} : {kind:"notebook", language:"julia", cells})
+  }), undefined, async (_, payload) => {
+    const {previous, source} = JSON.parse(payload)
+    return {ok:true, value:JSON.stringify({count:previous+1, value:source, images:[]})}
+  })
+  window.TextEncoder = TextEncoder
+  Object.defineProperty(window.crypto, "subtle", {value:crypto.subtle})
+  window.confirm = () => true
+  open()
+  await settled()
+  await get('[data-path="test.ipynb"]').onclick()
+  await get("#check-outputs").onclick()
+  const download = captureCheckDownload(window, get)
+  const saved = JSON.parse((await download("json")).text)
+  const move = get("#cells section:first-child select")
+  move.value = "down"
+  move.onchange()
+  await get("#check-outputs").onclick()
+  await loadSavedCheck(get, saved)
+  const rows = () => [...get("#check-comparison tbody").rows].map(row => [...row.cells].map(cell => cell.textContent))
+  assert.match(get("#check-comparison").textContent, /Paired by cell ID or unique code.*4 unpaired/)
+  assert.deepEqual(rows().map(row => row[0]), ["1", "1 → 2", "3", "4", "2", "3"])
+  assert.deepEqual(rows().map(row => row.at(-1)), ["—", "Same", "—", "Same", "—", "—"])
+  // The current unkeyed cell has the former source of a still-present keyed cell.
+  const moved = get("#cells section:nth-child(2) textarea")
+  moved.value = "4"
+  moved.oninput()
+  const last = get("#cells section:last-child textarea")
+  last.value = "5"
+  last.oninput()
+  await get("#check-outputs").onclick()
+  await loadSavedCheck(get, saved)
+  assert.deepEqual(rows().map(row => row.at(-1)), ["—", "—", "—", "Different", "—", "—", "—"])
+  delete saved.cells[3].cellKey
+  await loadSavedCheck(get, saved)
+  assert.match(get("#check-comparison").textContent, /Paired by unique code/)
+  assert.deepEqual(rows()[1], ["4 → 2", "No baseline", "No baseline", "Same", "Same"])
 })
 
 test("Compare accepts legacy reports, checks counts and ignores stale or unrelated files", async t => {
@@ -1786,6 +1852,7 @@ test("Compare accepts legacy reports, checks counts and ignores stale or unrelat
     {input:{path:"../data.csv", beforeSha256:"a".repeat(64), afterSha256:null}},
     {input:{path:"data.csv", beforeSha256:"a".repeat(64), afterSha256:"invalid"}},
     {started:"unknown"}, {counts:{}}, {cells:[{cell:2,state:"__proto__"}]},
+    {cells:[{cell:2,state:"same", sourceSha256:"invalid"}]},
     {cells:[{cell:2,state:"same", outputSha256:"invalid"}]}, {status:"failed"},
     {cells:[{cell:2,state:"same"},{cell:2,state:"same"}], counts:{...saved.counts,same:2}}]) {
     await loadSavedCheck(get, {...saved, ...patch})

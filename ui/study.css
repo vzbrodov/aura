@@ -312,8 +312,8 @@ main{grid-column:3;background:var(--sky)}
 #check-comparison input{margin:0;accent-color:var(--accent)}
 #check-comparison [role=alert]{color:var(--warn);margin:0}
 .check-rows{max-height:min(32dvh,285px);overflow:auto;background:var(--sky);margin:8px 0;border-radius:5px}
-.check-rows table{width:100%;border-spacing:0;table-layout:fixed;font-variant-numeric:tabular-nums}
-.check-rows th,.check-rows td{text-align:left;font-weight:400;padding:6px 8px;overflow-wrap:anywhere;border-bottom:1px solid var(--hair)}
+.check-rows table{width:100%;border-spacing:0;font-variant-numeric:tabular-nums}
+.check-rows th,.check-rows td{text-align:left;font-weight:400;padding:6px 8px;border-bottom:1px solid var(--hair)}
 .check-rows thead th{position:sticky;top:0;background:var(--raised);color:var(--dim);font-weight:550}
 .check-rows tbody th{padding-block:0}
 .check-rows tbody button{padding:4px;white-space:normal;font:12px var(--mono)}
@@ -327,7 +327,7 @@ main{grid-column:3;background:var(--sky)}
   #output-check .icon{width:24px}
   #review-check .ico{display:none}
   .check-rows th,.check-rows td{padding-inline:4px}
-  .check-rows th:first-child{width:17%}
+  .check-rows th:first-child{width:14%}
 }
 #cells [data-comparison]{margin:8px 0 0 4px;font-size:12px;color:var(--warn)}
 #cells [data-comparison=same] small{color:var(--green)}

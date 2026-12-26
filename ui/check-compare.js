@@ -37,16 +37,17 @@ function readCheckReport(text, current) {
     if (!entry || !Number.isInteger(entry.cell) || entry.cell <= last || entry.cell > 1000 ||
         typeof entry.state !== "string" || !Object.hasOwn(checkStates, entry.state) ||
         (entry.state === "skipped") !== ended) invalid()
-    const {cell, state, cellKey, outputSha256} = entry
+    const {cell, state, cellKey, sourceSha256, outputSha256} = entry
     if (cellKey != null) {
       if (!hash(cellKey) || keys.has(cellKey)) invalid()
       keys.add(cellKey)
     }
+    if (sourceSha256 != null && !hash(sourceSha256)) invalid()
     if (outputSha256 != null && (!hash(outputSha256) || ended || state === "failed" || state === "unconfirmed")) invalid()
     last = cell
     counts[state]++
     if (state === "failed" || state === "unconfirmed") ended = true
-    return {cell, state, cellKey, outputSha256}
+    return {cell, state, cellKey, sourceSha256, outputSha256}
   })
   if (Object.keys(counts).some(key => data.counts[key] !== counts[key]) ||
       (data.status === "failed") !== !!counts.failed ||
@@ -74,28 +75,59 @@ function compareCheckInputs(saved, current) {
   })
 }
 
+function uniqueSources(cells) {
+  const sources = new Map()
+  for (const cell of cells) {
+    const hash = cell.sourceSha256
+    if (hash) sources.set(hash, sources.has(hash) ? null : cell)
+  }
+  return sources
+}
+
 function compareCheckCells(saved, current) {
   const known = saved.codeSha256 && current.codeSha256
   const sameCode = known && saved.codeSha256 === current.codeSha256
+  const index = cells => new Map(cells.filter(c => c.cellKey).map(c => [c.cellKey, c]))
+  const oldIds = index(saved.cells), newIds = index(current.cells)
+  const byId = oldIds.size && newIds.size
+  // Never let a missing ID elsewhere override an identified cell move.
   const byOrder = sameCode && saved.cells.length === current.cells.length &&
-    (!saved.cells.every(cell => cell.cellKey) || !current.cells.every(cell => cell.cellKey))
-  const byId = !byOrder && saved.cells.some(cell => cell.cellKey) && current.cells.some(cell => cell.cellKey)
-  const positional = !byId && !byOrder
-  // Unkeyed cells in a partially keyed notebook must never match each other.
-  const key = (cell, index) => byId ? cell.cellKey || cell : byOrder ? index : cell.cell
-  const earlier = new Map(saved.cells.map((entry, i) => [key(entry, i), entry]))
+    (oldIds.size < saved.cells.length || newIds.size < current.cells.length) &&
+    saved.cells.every((old, i) => {
+      const now = current.cells[i]
+      if (old.cellKey && now.cellKey) return old.cellKey === now.cellKey
+      return !oldIds.has(now.cellKey) && !newIds.has(old.cellKey)
+    })
+  const oldSources = uniqueSources(saved.cells), newSources = uniqueSources(current.cells)
+  const positional = !byId && !byOrder && !(oldSources.size && newSources.size)
+  const numbered = new Map(saved.cells.map(cell => [cell.cell, cell]))
+  const earlier = new Set(saved.cells)
+  let matchedSource = false
   const rows = current.cells.map((now, i) => {
-    const id = key(now, i)
-    const before = earlier.get(id)
-    earlier.delete(id)
+    let before = byOrder ? saved.cells[i] : positional ? numbered.get(now.cell) : oldIds.get(now.cellKey)
+    if (!before && newSources.get(now.sourceSha256) === now) {
+      const candidate = oldSources.get(now.sourceSha256)
+      // Reserve every known ID for its own match, even if the code moved elsewhere.
+      if (candidate && !(candidate.cellKey && now.cellKey) && !newIds.has(candidate.cellKey)) {
+        before = candidate
+        matchedSource = true
+      }
+    }
+    earlier.delete(before)
+    const source = !positional && before?.sourceSha256 && now.sourceSha256 ?
+      before.sourceSha256 === now.sourceSha256 ? "Same" : "Edited" : "—"
     const output = !positional && before?.outputSha256 && now.outputSha256 ?
       before.outputSha256 === now.outputSha256 ? "Same" : "Different" : "—"
-    return {before, now, output}
+    return {before, now, source, output}
   })
-  for (const before of earlier.values()) rows.push({before, output:"—"})
-  const code = !known ? "Code hash unavailable" : sameCode ? "Same code" : "Code changed"
-  const method = byId ? "Paired by cell ID" : byOrder ? "Paired by code order" :
-    "By cell number only. Edits may have shifted cells."
+  for (const before of earlier) rows.push({before, source:"—", output:"—"})
+  const reordered = rows.every(row => row.source === "Same") &&
+    rows.some((row, i) => row.before !== saved.cells[i])
+  const code = reordered ? "Code cells reordered" :
+    !known ? "Code hash unavailable" : sameCode ? "Same code" : "Code changed"
+  const method = byOrder ? "Paired by code order" : positional ? "By cell number only. Edits may have shifted cells." :
+    byId ? "Paired by cell ID" + (matchedSource ? " or unique code" : "") :
+    matchedSource ? "Paired by unique code" : "No unique code matches"
   return {rows, code, method, positional}
 }
 
@@ -120,6 +152,8 @@ function checkCompare(summary, add, report, ready) {
   function render(saved) {
     const {rows, code, method, positional} = compareCheckCells(saved, report)
     const transitions = rows.filter(r => r.before && r.now && r.before.state !== r.now.state).length
+    const sources = rows.filter(r => r.source !== "—")
+    const edits = sources.filter(r => r.source === "Edited").length
     const outputs = rows.filter(r => r.output !== "—")
     const unpaired = rows.filter(r => !r.before || !r.now).length
     const head = add(panel, "div")
@@ -153,6 +187,7 @@ function checkCompare(summary, add, report, ready) {
       }
     }
     const stats = [transitions + (transitions === 1 ? " status change" : " status changes")]
+    if (edits) stats.push(edits + (edits === 1 ? " edited cell" : " edited cells"))
     if (unpaired) stats.push(unpaired + " unpaired")
     if (outputs.length) stats.push(outputs.filter(r => r.output === "Different").length + " of " + outputs.length +
       (outputs.length === 1 ? " fresh output differs" : " fresh outputs differ"))
@@ -165,15 +200,16 @@ function checkCompare(summary, add, report, ready) {
     table.setAttribute("aria-label", "Notebook check comparison")
     const heading = add(add(table, "thead"), "tr")
     const headers = ["Cell", "Saved", "Current"]
+    if (sources.length) headers.push("Code")
     if (outputs.length) headers.push("Output")
     for (const name of headers) add(heading, "th", name).scope = "col"
     const body = add(table, "tbody")
-    for (const {before, now, output} of rows) {
+    for (const {before, now, source, output} of rows) {
       const row = add(body, "tr")
       const number = add(row, "th")
       number.scope = "row"
       const moved = before && now && before.cell !== now.cell
-      if (!moved && before?.state === now?.state && output !== "Different") unchanged.push(row)
+      if (!moved && before?.state === now?.state && source !== "Edited" && output !== "Different") unchanged.push(row)
       if (now) {
         const jump = add(number, "button", moved ? before.cell + " → " + now.cell : now.cell)
         jump.setAttribute("aria-label", "Go to cell " + now.cell)
@@ -186,6 +222,10 @@ function checkCompare(summary, add, report, ready) {
       add(row, "td", before ? checkStates[before.state] : "—")
       const result = add(row, "td", now ? checkStates[now.state] : "—")
       if (before?.state !== now?.state) result.dataset.change = now?.state || "removed"
+      if (sources.length) {
+        const value = add(row, "td", source)
+        if (source === "Edited") value.dataset.change = "edited"
+      }
       if (outputs.length) {
         const value = add(row, "td", output)
         if (output === "Different") value.dataset.change = "different"
@@ -202,8 +242,10 @@ function checkCompare(summary, add, report, ready) {
       label.append("Changes only")
     }
     add(panel, "small", "Each status compares a run with its own notebook." +
-      (outputs.length ? " Output compares the two fresh results by hash. A dash means unavailable." :
-        positional ? " Output comparison requires reliable cell pairing." : " No paired output hashes available."))
+      (sources.length ? " Code compares cell text." : "") +
+      (outputs.length ? " Output compares fresh results." :
+        positional ? " Output comparison requires reliable cell pairing." : " No paired output hashes available.") +
+      " A dash means unavailable.")
   }
   input.onchange = async () => {
     const file = input.files[0]

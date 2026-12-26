@@ -26,6 +26,10 @@ function notebookCheck(summary, add, api) {
     const snapshot = report
     hashes = [notebookHash([language, selected.map(row => row.cell.source)])
       .then(hash => { snapshot.codeSha256 = hash })]
+    // Include skipped cells too, so edits after a failure are still visible.
+    selected.forEach(({cell}, i) => {
+      hashes.push(notebookHash(cell.source).then(hash => { snapshot.cells[i].sourceSha256 = hash }))
+    })
     previews = []
     remaining = 4 * 1024 * 1024
     summary.hidden = false
