@@ -132,6 +132,7 @@ test("Standard delegates to four science presets with separate tool lists", () =
     assert.ok(plugin(parent, "persona").prefix.includes(role.id))
     assert.ok(plugin(role, "persona").prefix.includes(role.name))
     assert.deepEqual(plugin(role, "tool-registry-native").allow, expected[role.id])
+    assert.equal(plugin(role, "tool-fs-search")?.sampleOverCapGlobResults, false)
     const edit = role.id === "aura-code"
     assert.deepEqual(plugin(role, "tool-fs"), {write: edit, edit, applyPatch: edit})
     assert.deepEqual(plugin(role, "tool-web"),

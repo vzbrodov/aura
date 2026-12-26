@@ -1,8 +1,9 @@
 
 // Run with the app's web-agent-presets fixture after the host build.
 it('AURA science agents use the selected child tools', async () => {
+  const runId = randomUUID()
   const parent = await ctx.agents.create({
-    sessionId: brandString<SessionId>('aura-parent'),
+    sessionId: brandString<SessionId>(`aura-parent-${runId}`),
     meta: { agentPreset: 'standard' },
     setup: scope => ctx.agentPresets.mount(scope, 'standard').then(() => undefined),
   })
@@ -12,7 +13,7 @@ it('AURA science agents use the selected child tools', async () => {
     expect(delegate).toHaveProperty('parameters.properties.agent_preset.enum', roles)
     for (const agentPreset of roles) {
       const child = await parent.agent.ctx.agents.create({
-        sessionId: brandString<SessionId>(agentPreset),
+        sessionId: brandString<SessionId>(`${agentPreset}-${runId}`),
         meta: childSessionMeta(parent.agent, 1, agentPreset),
         setup: scope => applyChildComposition(scope, parent.agent, { agentPreset }),
       })

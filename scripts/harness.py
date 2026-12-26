@@ -170,7 +170,7 @@ def add_science_agents(tree):
             plugin("persona", prefix=" ".join(prompt)),
             plugin("tool-registry-native", allow=tools),
             plugin("tool-fs", write=writes, edit=writes, applyPatch=writes),
-            plugin("tool-fs-search"),
+            plugin("tool-fs-search", sampleOverCapGlobResults=False),
         ]
         if key == "aura-literature":
             plugins.append(plugin("tool-web", search=True, fetch=False))
